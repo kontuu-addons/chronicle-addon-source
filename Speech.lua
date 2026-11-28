@@ -123,7 +123,7 @@ local function speakerSexOf(guid, speaker)
                 hidden = true
             elseif same then
                 local sex = readableSex(unit)
-                if sex then return sex end
+                if sex then return sex, nil, unit end
             end
         end
     end
@@ -132,15 +132,16 @@ local function speakerSexOf(guid, speaker)
     -- that has you as its target. (With the ids readable and no match, the speaker isn't on screen: no name check,
     -- another one of the same name would answer for them.)
     if hidden then
-        local sexes, onMe = {}, {}
+        local sexes, onMe, seen, fighting = {}, {}, {}, {}
         for _, unit in ipairs(units) do
             local ok, same = pcall(function() return ns.clean(UnitName(unit)) == speaker end)
             local sex = ok and same and readableSex(unit)
             if sex == 2 or sex == 3 then
                 sexes[sex] = true
+                seen[#seen + 1] = unit
                 local ok2, mine = pcall(UnitIsUnit, unit .. "target", "player")
                 if ok2 and (not canaccessvalue or canaccessvalue(mine)) then
-                    if mine then onMe[sex] = true end
+                    if mine then onMe[sex] = true; fighting[#fighting + 1] = unit end
                 end
             end
         end
@@ -153,7 +154,9 @@ local function speakerSexOf(guid, speaker)
             return found
         end
         local sex = onlyOne(onMe) or onlyOne(sexes)
-        if sex then return sex end
+        -- the one speaking among them, for their body: the only one there, or the only one fighting you
+        local unit = (#fighting == 1 and fighting[1]) or (#seen == 1 and seen[1]) or nil
+        if sex then return sex, nil, unit end
     end
     -- not on screen (often in a fight): a man or a woman by the speaker's own id, so a pack of thugs doesn't all
     -- shout in the voice the data lists first, and each one keeps the same voice (thanks Lukey_Q)
@@ -301,8 +304,10 @@ local function sayNow(said)
     bubbled[said.key] = said.bubbled
     ns.Voice.SetText(said.key, said.text)
     ns.Voice.SetSpeakerSex(said.sex)
+    ns.Voice.SetSpeakerBody(said.body)
     ns.Voice.Play(said.key)
     ns.Voice.SetSpeakerSex(nil)
+    ns.Voice.SetSpeakerBody(nil)
 end
 local queueWatch = CreateFrame("Frame")
 local queueWait = 0
@@ -332,7 +337,8 @@ ev:SetScript("OnEvent", function(_, event, text, speaker, _, _, target, _, _, _,
         return
     end
     if lastPlayed[key] and GetTime() - lastPlayed[key] < REPEAT_AFTER then return end
-    local sex, guessed = speakerSexOf(guid, speaker)
+    local sex, guessed, unit = speakerSexOf(guid, speaker)
+    local body = unit and ns.Voice.BodyOf(unit) or nil -- their people, for those who come as more than one
     if ns.settings.debug then
         ns.pr(("debug: %s is %s%s"):format(speaker, sex == 2 and "a man" or sex == 3 and "a woman" or "?",
             guessed and " (a guess)" or ""))
@@ -341,7 +347,7 @@ ev:SetScript("OnEvent", function(_, event, text, speaker, _, _, target, _, _, _,
     if guessed and ns.settings.mixedSure and (ns.audio[key .. ":m"] or ns.audio[key .. ":w"]) then return end
     lastPlayed[key] = GetTime()
     local said = {
-        key = key, text = text, sex = sex, at = GetTime(), speaker = speaker,
+        key = key, text = text, sex = sex, body = body, at = GetTime(), speaker = speaker,
         bubbled = (event == "CHAT_MSG_MONSTER_SAY" or event == "CHAT_MSG_MONSTER_YELL")
             and GetCVarBool and GetCVarBool("chatBubbles") or false,
     }

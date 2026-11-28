@@ -30,8 +30,49 @@ end
 -- WildflowerWonder)
 local pageSex = {}
 
+-- Some come as more than one people under one name (the Twilight cultists: humans, orcs, dwarves and gnomes; the
+-- Darkmoon Faire's carnies; thanks Lolaurian): their lines are also recorded in a voice for each look (key ..
+-- ":orc-m", ":dwarf-w" ...), played when the one speaking has that body. The body is told by its model's file (the
+-- game gives no race for an NPC), the files found in the shares, the new bodies and the old ones some NPCs still wear
+local BODY = {
+    [1011653] = "human-m", [1000764] = "human-w", [119940] = "human-m",
+    [917116] = "orc-m", [949470] = "orc-w", [121287] = "orc-m",
+    [878772] = "dwarf-m", [950080] = "dwarf-w", [118355] = "dwarf-m", [118135] = "dwarf-w",
+    [974343] = "nightelf-m", [921844] = "nightelf-w",
+    [900914] = "gnome-m", [940356] = "gnome-w", [119159] = "gnome-m",
+    [968705] = "tauren-m", [986648] = "tauren-w", [122055] = "tauren-m",
+    [1022938] = "troll-m", [1018060] = "troll-w", [122560] = "troll-m",
+    [959310] = "undead-m", [997378] = "undead-w", [121768] = "undead-m",
+    [119376] = "goblin-m", [119369] = "goblin-w", [8125066] = "goblin-m",
+    [1100258] = "highelf-w",
+}
+local speakerBody
+function V.SetSpeakerBody(body) speakerBody = body end
+local pageBody = {}
+local probe
+function V.BodyOf(unit)
+    if type(unit) ~= "string" or not UnitExists(unit) then return nil end
+    if not probe then
+        local ok, f = pcall(CreateFrame, "PlayerModel", nil, UIParent)
+        if not ok or not f then return nil end
+        probe = f
+        probe:SetSize(1, 1); probe:SetPoint("TOPLEFT", UIParent, "BOTTOMRIGHT", 100, -100); probe:SetAlpha(0)
+    end
+    if not pcall(probe.SetUnit, probe, unit) or not probe.GetModelFileID then return nil end
+    local ok, id = pcall(probe.GetModelFileID, probe)
+    if not ok or (canaccessvalue and not canaccessvalue(id)) then return nil end
+    return BODY[id]
+end
+-- a page opening: who you're talking to, a man or a woman and the body
+local function notePage(key)
+    pageSex[key] = sexOf("npc")
+    pageBody[key] = V.BodyOf("npc")
+end
+
 function V.Get(key)
     if not key or ns.settings.journalOnly then return nil end -- journal only: every line counts as unvoiced
+    local body = speakerBody or pageBody[key]
+    if body and ns.audio[key .. ":" .. body] then return ns.audio[key .. ":" .. body] end
     local sex = speakerSex or pageSex[key] or sexOf("npc")
     local other = (sex == 3 and ":w") or (sex == 2 and ":m") or nil
     if other then
@@ -151,6 +192,11 @@ local function showBar(entry, key)
     -- Immersion's talk box already shows the NPC and the text of quest pages and greetings
     local npcLine = key and (key:match("^q%d") or key:sub(1, 4) == "gos:" or key:sub(1, 3) == "qg:")
     if npcLine and ns.ExternalDialogShown and ns.ExternalDialogShown() then return notShown() end
+    -- a book open in the game's own window shows its page already: the speaker window waits until it is closed (the
+    -- user, 2026-11-29: the same words twice)
+    if key and key:sub(1, 4) == "book" and ns.Books and ns.Books.OnScreen and ns.Books.OnScreen(key) then
+        return notShown()
+    end
     if ns.settings.speaker and ns.TalkingHead then
         local ok, err = pcall(ns.TalkingHead.Show, entry, key)
         if not ok and ns.settings.debug then ns.pr("debug: talking head error: " .. tostring(err)) end
@@ -655,7 +701,32 @@ function V.PlayQueue(keys, by, keep)
     return true
 end
 
+-- Play these lines now, one after another, then the lines that were waiting (a book read from the page it opens at:
+-- a recap waiting its turn still comes, after the book). A line of the list that was waiting isn't played twice;
+-- drop(key) true: a waiting line let go (the pages of a book skipped by turning ahead).
+function V.PlayFirst(keys, by, drop)
+    local first, rest, mine = nil, {}, {}
+    for _, k in ipairs(keys) do
+        if V.Get(k) and not mine[k] then
+            mine[k] = true
+            if first then rest[#rest + 1] = k else first = k end
+        end
+    end
+    if not first then return false end
+    for _, k in ipairs(waitingLines()) do if not (mine[k] or (drop and drop(k))) then rest[#rest + 1] = k end end
+    history = {}
+    owner = by
+    return playNow(first, rest)
+end
+
 function V.PlayingKey() return handle and playingKey or nil end
+
+-- The speaker window for the line playing now (a book closed while it is read: its words come there from now on)
+function V.ShowCurrent()
+    local key = V.PlayingKey()
+    local entry = key and V.Get(key)
+    if entry then showBar(entry, key) end
+end
 function V.LastKey() return lastKey end
 
 -- ---------------------------------------------------------------- greetings
@@ -758,7 +829,7 @@ function V.OnGreeting(...)
 end
 
 function onGreeting(npcID, key, text, female, clicked)
-    if key then pageSex[key] = sexOf("npc") end
+    if key then notePage(key) end
     local entry = key and V.Get(key)
     if ns.settings.debug then
         ns.pr(("debug: greeting from npc %s -> %s"):format(tostring(npcID),
@@ -874,7 +945,7 @@ end
 
 function onQuestPage(questID, kind, text, female)
     local key = versionKey(questID, kind, otherSpeakerKey(questID, kind, "q" .. questID .. ":" .. kind), text)
-    if key then pageSex[key] = sexOf("npc") end
+    if key then notePage(key) end
     local silenced = not key
     local entry = key and V.Get(key)
     key = key or ("q" .. questID .. ":" .. kind)

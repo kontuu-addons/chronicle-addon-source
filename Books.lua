@@ -28,12 +28,16 @@ end
 local current -- voice key of the page on screen
 local btn
 local makeButton -- below: the Listen button, made the first time a book opens
+local follow -- below: the book's window turns its pages with the voice
 
+-- Voice.lua calls this whenever a line starts or ends
 local function update()
-    if not btn then return end
-    local has = current and ns.Voice.Get(current)
-    btn:SetShown(has and true or false)
-    btn:SetText((ns.Voice.PlayingKey() == current and current) and L["Stop"] or L["Listen"])
+    if btn then
+        local has = current and ns.Voice.Get(current)
+        btn:SetShown(has and true or false)
+        btn:SetText((ns.Voice.PlayingKey() == current and current) and L["Stop"] or L["Listen"])
+    end
+    follow()
 end
 B.Update = update
 
@@ -52,6 +56,75 @@ local function otherBookPlaying(title)
     return playing and playing:sub(1, 4) == "book" and titleOf[playing] ~= title
 end
 
+-- the game's book window is up with the book this line belongs to: Voice.lua keeps the speaker window out of the way
+-- then (the page is on screen already), and shows it once the book is closed
+function B.OnScreen(key)
+    return current ~= nil and titleOf[key] ~= nil and titleOf[key] == titleOf[current] and ItemTextFrame ~= nil
+        and ItemTextFrame:IsShown() and not dialogueBooks()
+end
+
+-- A book is read from the page it opens at to its end (the user, 2026-11-28, from Art's idea): most players open a
+-- book and go on with their quest, so closing it doesn't stop the reading (unless "Stop when the window closes" is on),
+-- the words come as subtitles in the speaker window, and while the book is up its pages turn with the voice. A page
+-- turned by hand is read from there on. A page's key ends in its page number; the rest of the key is its book (another
+-- race's letter under the same title is another book).
+local function pageOf(key) return type(key) == "string" and tonumber(key:match(":(%d+)$")) or nil end
+local function bookOf(key) return type(key) == "string" and key:match("^(.+):%d+$") or nil end
+
+-- this page and the voiced pages after it in its book, in page order
+local function restOfBook(title, key)
+    local book, from = bookOf(key), pageOf(key)
+    if not (book and from) then return { key } end
+    local keys, seen = {}, {}
+    for _, item in ipairs(ns.Lore and ns.Lore.books and ns.Lore.books[title] or {}) do
+        local k = item[1]
+        if not seen[k] and bookOf(k) == book and (pageOf(k) or 0) >= from and ns.Voice.Get(k) then
+            seen[k] = true
+            keys[#keys + 1] = k
+        end
+    end
+    if not seen[key] then keys[#keys + 1] = key end
+    table.sort(keys, function(a, b) return pageOf(a) < pageOf(b) end)
+    return keys
+end
+
+local reading -- the book being read aloud: { title, book }, for its window to follow
+local turning, turnedAt = nil, 0 -- our own page turn on its way (follow): the page it brings wasn't turned by hand
+
+-- again: the Listen button (a page heard before, and right now, whoever is talking)
+local function readFrom(title, key, again)
+    if not again and ns.settings.skipHeard and ns.char.heard[key] then return end
+    local keys = restOfBook(title, key)
+    for _, k in ipairs(keys) do titleOf[k] = title end
+    reading = { title = title, book = bookOf(key) }
+    local playing = ns.Voice.PlayingKey()
+    if not again and playing and (playing:sub(1, 4) ~= "book" or otherBookPlaying(title)) then
+        -- someone else is talking (a quest giver, a recap, another book): the book waits its turn
+        for _, k in ipairs(keys) do if not ns.Voice.Waiting(k) then ns.Voice.Enqueue(k) end end
+    else
+        -- nothing, or this book: from this page to the end, then whatever else was waiting (not this book's other
+        -- pages: turned ahead by hand, the ones in between are skipped)
+        local book = bookOf(key)
+        ns.Voice.PlayFirst(keys, nil, function(k) return book ~= nil and bookOf(k) == book end)
+    end
+end
+
+-- while the book being read is up, its page follows the voice, one turn at a time (past a page with no voice too)
+follow = function()
+    local playing = ns.Voice.PlayingKey()
+    local want = pageOf(playing)
+    if not (reading and want and bookOf(playing) == reading.book and titleOf[playing] == reading.title) then return end
+    if turning and GetTime() - turnedAt < 3 then return end -- a turn on its way
+    if not (ItemTextFrame and ItemTextFrame:IsShown() and ItemTextGetPage and ItemTextNextPage) or dialogueBooks() then
+        return
+    end
+    if ns.clean(ItemTextGetItem and ItemTextGetItem()) ~= reading.title then return end
+    local page = ItemTextGetPage()
+    if not (page and page < want) or (ItemTextHasNextPage and not ItemTextHasNextPage()) then return end
+    turning, turnedAt = playing, GetTime()
+    ItemTextNextPage()
+end
+
 local function onPage()
     local title = ns.clean(ItemTextGetItem and ItemTextGetItem())
     local text = ns.clean(ItemTextGetText and ItemTextGetText())
@@ -67,6 +140,9 @@ local function onPage()
     makeButton()
     current = B.PageKey(title, text)
     if current then titleOf[current] = title end
+    -- brought by our own turn following the voice: not a page turned by hand
+    local ours = turning and GetTime() - turnedAt < 3 and reading and reading.title == title
+    turning = nil
     if ns.settings.debug then
         ns.pr(("debug: book %q page %d -> %s"):format(title, page, current and (ns.Voice.Get(current) and current or current .. " (not voiced yet)") or "no match"))
     end
@@ -86,7 +162,7 @@ local function onPage()
         local _, class = UnitClass("player")
         b.by = { class = ns.clean(class), name = ns.clean(UnitName("player")) }
         ns.db.books[title] = b
-        if ns.settings.books and ns.settings.ttsFallback then ns.Voice.Speak(text, false) end
+        if ns.settings.books and ns.settings.ttsFallback and not ours then ns.Voice.Speak(text, false) end
     elseif current and ns.settings.books and ns.Voice.Get(current) and dialogueBooks() then
         -- DialogueUI's book window turns through every page at once to keep the whole book: wait for that to settle,
         -- then read the book from its first page, in order (each page started on its own and only the last one was
@@ -113,18 +189,13 @@ local function onPage()
             end)
         end
     elseif current and ns.settings.books and ns.Voice.Get(current) then
-        local heard = ns.char.heard
-        if not (ns.settings.skipHeard and heard[current]) then
-            ns.Voice.SetText(current, text)
-            -- turning the page replaces the page being read; anything else that is talking (a quest giver, a recap)
-            -- is not cut off: the page waits its turn. It counts as heard once it starts (Voice.lua; thanks Pylo)
-            local playing = ns.Voice.PlayingKey()
-            if playing and playing ~= current and (playing:sub(1, 4) ~= "book" or otherBookPlaying(title)) then
-                if not ns.Voice.Waiting(current) then ns.Voice.Enqueue(current) end
-            else
-                ns.Voice.Play(current)
-            end
-        end
+        ns.Voice.SetText(current, text)
+        -- a page turned by hand is read from there on; anything else that is talking (a quest giver, a recap) is not
+        -- cut off: the book waits its turn. A page counts as heard once half of it has played (Voice.lua; thanks Pylo).
+        -- The page being read already (our own turn, the window showing it again) goes on as it is.
+        local playing = ns.Voice.PlayingKey()
+        local queued = ns.Voice.Waiting(current) and not (playing and titleOf[playing] == title)
+        if not (ours or playing == current or queued) then readFrom(title, current) end
     end
     update()
 end
@@ -137,7 +208,10 @@ ev:SetScript("OnEvent", function(_, event)
     elseif event == "ITEM_TEXT_CLOSED" then
         local k = ns.Voice.PlayingKey()
         if ns.settings.stopOnClose and k and k:sub(1, 4) == "book" then ns.Voice.Stop() end
-        current = nil
+        current, turning = nil, nil
+        -- the book goes on being read: its words come in the speaker window from here
+        k = ns.Voice.PlayingKey()
+        if k and k:sub(1, 4) == "book" then ns.Voice.ShowCurrent() end
     end
 end)
 for _, e in ipairs({ "ITEM_TEXT_READY", "ITEM_TEXT_CLOSED" }) do pcall(ev.RegisterEvent, ev, e) end
@@ -170,6 +244,7 @@ function makeButton()
     end)
     btn:SetScript("OnClick", function()
         if current and ns.Voice.PlayingKey() == current then ns.Voice.Stop()
+        elseif current and titleOf[current] then readFrom(titleOf[current], current, true) -- this page to the end
         elseif current then ns.Voice.Play(current) end
         update()
     end)

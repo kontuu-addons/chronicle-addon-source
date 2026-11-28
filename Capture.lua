@@ -193,9 +193,6 @@ local function onGreeting(kind)
     if npc then pcall(recordOffers, kind, npc) end
     if not (npc and npc.npcID and type(text) == "string" and text ~= "") then return end
     local key = ns.Voice.GreetingKey(npc.npcID, text)
-    local lore = ns.Lore or {}
-    local unknownNPC = not (lore.npcs and npc.name and lore.npcs[npc.name])
-    local newText = lore.greet and lore.greet[npc.npcID] ~= nil
     ns.db.greetings = ns.db.greetings or {}
     if not ns.english then
         -- another client language: every greeting is kept in its own table for /lore share (none has a voice in this
@@ -227,8 +224,11 @@ local function onGreeting(kind)
     end
     local recorded = 0
     for _ in pairs(ns.db.greetings) do recorded = recorded + 1 end
-    if not key and (unknownNPC or newText) and (ns.db.greetings[npc.npcID] or recorded < 400) then
-        -- a greeting nobody has voiced yet (new NPC, or new text): keep it for /lore share and the next release
+    -- every greeting with no voice is kept: a new NPC's, a new text, and a known NPC's that the old database never gave
+    -- them (Varimathras's in the Undercity: its text was there, linked to nobody, so no line was ever made and, as he
+    -- is known, nobody's game kept it; thanks Donkeyman)
+    if not key and (ns.db.greetings[npc.npcID] or recorded < 400) then
+        -- a greeting nobody has voiced yet: keep it for /lore share and the next release
         local g = ns.db.greetings[npc.npcID] or {}
         g.name, g.sex, g.creature, g.kind = npc.name, npc.sex, npc.creature, npc.kind
         -- every page this NPC shows is kept: the welcome and the answers behind its chat options (the newest used to
