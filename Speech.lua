@@ -25,8 +25,9 @@ function S.Key(speaker, text)
     local shown = norm(text)
     local function find(list)
         for _, item in ipairs(list or {}) do
-            -- a line in a language you don't know plays only with that option on (Voice.Tongue)
-            if shown:find(" " .. item[2] .. " ", 1, true) then return ns.Voice.Tongue(item[1]) end
+            -- a line in a language you don't know plays only with that option on (Voice.Tongue); a short line
+            -- ("...too quiet.", "Guards!") is matched whole, as greetings are: those never played (thanks Simpleton)
+            if ns.Voice.PhraseMatches(shown, item[2]) then return ns.Voice.Tongue(item[1]) end
         end
     end
     -- a warlock's imp has a random name of its own: its lines are found by their words, whatever it is called (only

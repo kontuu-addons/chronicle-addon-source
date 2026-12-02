@@ -66,9 +66,10 @@ local function ring(on) if ns.Minimap and ns.Minimap.SetCampfire then ns.Minimap
 -- sitting that told the next tale). The same tale isn't offered again until you have left the fire.
 local function tell()
     pending = nil
-    if not (seated and ns.settings.campfire) or ns.settings.journalOnly then return end
+    -- the note, or only the tale with the note's box unticked and "Play tales by the fire by themselves" ticked
+    if not (seated and ns.Reminder and ns.Reminder.Wanted("campfire")) or ns.settings.journalOnly then return end
     if InCombatLockdown() or ns.Voice.Paused() then return end -- paused: the tale waits for the next sit-down
-    if not (ns.Reminder and ns.Reminder.ShowStory) then return end
+    if not ns.Reminder.ShowStory then return end
     local key, zone = unheardTale()
     local title = zone and ns.zoneLocal(zone)
     if not key then
@@ -88,7 +89,7 @@ end
 local ev = CreateFrame("Frame")
 ev:SetScript("OnEvent", function()
     if not (ns.char and ns.settings) or InCombatLockdown() then return end
-    if not ns.settings.campfire then ring(false); return end
+    if not (ns.Reminder and ns.Reminder.Wanted("campfire")) then ring(false); return end
     local now = sitting()
     if now and not seated and not pending then
         pending = true

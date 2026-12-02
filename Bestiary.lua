@@ -131,8 +131,10 @@ local function flush()
     if #waiting == 0 then return end
     -- once the fight is over, and not a paladin's bubble that only drops combat (Voice.WhenCalm)
     if not ns.Voice.Calm() then ns.Voice.WhenCalm(flush) return end
-    if not ns.settings.bestiary then wipe(waiting) return end -- turned off from a note: the journal has them
-    if ns.Reminder and ns.Reminder.Busy and ns.Reminder.Busy() then
+    -- the note and its lines both off (from a note, or the options): the journal has them
+    if not (ns.Reminder and ns.Reminder.Wanted("bestiary")) then wipe(waiting) return end
+    -- with its note's box unticked no note comes up, only the entry plays: no note up to wait for
+    if ns.settings.bestiary and ns.Reminder.Busy and ns.Reminder.Busy() then
         flushing = true
         C_Timer.After(5, flush)
         return
@@ -143,7 +145,7 @@ local function flush()
 end
 
 local function offer(gid, n)
-    if not ns.settings.bestiary then return end -- still opened: the journal has it
+    if not (ns.Reminder and ns.Reminder.Wanted("bestiary")) then return end -- still opened: the journal has it
     waiting[#waiting + 1] = { gid, n }
     if not flushing then flush() end
 end

@@ -23,12 +23,26 @@ end
 local provider = {
     name = "Chronicle",
     doesFileExist = function(...) return keyFor(...) ~= nil end,
-    playFile = function(...)
-        local key = keyFor(...)
+    playFile = function(interactionType, id, arg1, ...)
+        local key = keyFor(interactionType, id, arg1, ...)
         if not key then return end
         if ns.Voice.PlayingKey() == key or ns.Voice.Waiting(key) then return end -- Chronicle started it already
         -- someone else is talking (the narrator's recap, a greeting): wait in line instead of cutting them off
-        if ns.Voice.IsPlaying() then ns.Voice.Enqueue(key) else ns.Voice.Play(key) end
+        local function play()
+            if ns.Voice.PlayingKey() == key or ns.Voice.Waiting(key) then return end
+            if ns.Voice.IsPlaying() then ns.Voice.Enqueue(key) else ns.Voice.Play(key) end
+        end
+        -- option "Quest text only once accepted": a new quest's page waits for the accept, also when DialogueUI starts
+        -- it by itself as the page opens (its auto-play); its speaker button, pressed later, still plays it. Decided a
+        -- moment later, so the page's own event has come by then whichever of the two addons hears it first
+        if interactionType == "quest" and ns.Voice.WaitsForAccept(id, KIND[arg1 or ""]) then
+            local asked = GetTime()
+            C_Timer.After(0.3, function()
+                if math.abs((ns.Voice.PageTime() or -10) - asked) > 1.5 then play() end
+            end)
+            return
+        end
+        play()
     end,
     -- DialogueUI asks to stop on every page change (greeting -> hand-in -> next quest), which used to silence the
     -- hand-in line Chronicle had just started. A stop within half a second of a line starting is that page change and
@@ -42,6 +56,9 @@ local provider = {
         local window = rawget(_G, "DUIQuestFrame")
         if window and not window:IsShown() and not ns.settings.stopOnClose then return end
         if not (k:match("^q%d") or k:match("^gos:") or k:match("^qg:")) then return end
+        -- the window closing as you take the quest: its page, started by the accept, keeps talking ("Quest text only
+        -- once accepted"); the speaker button still stops it
+        if window and not window:IsShown() and k == ns.Voice.PlayedOnAccept() then return end
         -- a stop that comes with a new page is that page change too, however long the line has been playing: handing
         -- in a quest whose giver offers the next one at once (Mankrik, then Her Name Was Olgra) cut the hand-in line
         -- off and read the new quest instead (thanks Donkeyman). Decided a moment later, so the page's own event has

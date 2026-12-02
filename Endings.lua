@@ -270,7 +270,8 @@ local function onEncounterEnd(id, boss, success)
         ns.char.dungeonsDone[name] = time()
     end
     local lore = first and b.t and "boss:" .. main or nil -- who it was: only the first time
-    if not (name or lore) or ns.settings.dungeonStory == false or not ns.Reminder then return end
+    -- (the note, or only its lines: Reminder.Wanted)
+    if not (name or lore) or not ns.Reminder or not ns.Reminder.Wanted("dungeonStory") then return end
     local page = function() ns.Journal.ShowDungeon(dungeon) end
     C_Timer.After(4, function()
         if name then

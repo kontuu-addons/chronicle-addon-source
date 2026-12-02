@@ -14,7 +14,13 @@ local PLACE_OF = {
     ["Elwynn Forest:Main Hall"] = "Northshire Abbey",
     ["Elwynn Forest:Hall of Arms"] = "Northshire Abbey",
     ["Elwynn Forest:Library Wing"] = "Northshire Abbey",
+    -- Booty Bay's inn: the game calls it both (34 and 68 players in the shares)
+    ["Stranglethorn Vale:The Salty Sailor"] = "The Salty Sailor Tavern",
 }
+
+-- the game names a few places with a space at the end ("Bloodvenom Post ", "Talonbranch Glade " in Felwood, "Shaper's
+-- Terrace " in Un'Goro): their lines are keyed without it
+local function trim(s) return type(s) == "string" and s:match("^%s*(.-)%s*$") or s end
 
 -- The land you're in as the map has it, walked up to the zone.
 local function mapZone()
@@ -34,13 +40,13 @@ end
 -- says where you are, and only its name changes on the way in (thanks AstroCat, who found it in the game; the name is
 -- the building's, WMOAreaTable, not a subzone's). Then the land comes from the map, the place from the minimap.
 local function here()
-    local zone = ns.zoneEN(ns.clean(GetRealZoneText()))
-    local place = ns.clean(GetSubZoneText())
+    local zone = ns.zoneEN(trim(ns.clean(GetRealZoneText())))
+    local place = trim(ns.clean(GetSubZoneText()))
     if place == "" then
         local land = mapZone()
-        land = land and ns.zoneEN(ns.clean(land))
+        land = land and ns.zoneEN(trim(ns.clean(land)))
         if land and land ~= "" and land ~= zone then
-            local mini = ns.clean(GetMinimapZoneText and GetMinimapZoneText() or "")
+            local mini = trim(ns.clean(GetMinimapZoneText and GetMinimapZoneText() or ""))
             place = mini ~= "" and mini or ns.clean(GetRealZoneText())
             zone = land
         end

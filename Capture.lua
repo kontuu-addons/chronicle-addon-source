@@ -191,7 +191,19 @@ local function onGreeting(kind)
     text = clean(text)
     local npc = npcInfo()
     if npc then pcall(recordOffers, kind, npc) end
-    if not (npc and npc.npcID and type(text) == "string" and text ~= "") then return end
+    if not (npc and type(text) == "string" and text ~= "") then return end
+    if not npc.npcID then
+        -- inside dungeons and raids the game keeps the NPC you talk to from addons (no name or id, only the body; quest
+        -- lines still play, found by the quest's number): every greeting there was silent (thanks Donkeyman). It is
+        -- found by its words instead; with no id there is nothing to keep for sharing
+        local key, id = ns.Voice.GreetingKeyHidden(text, ns.Voice.BodyOf("npc"))
+        if ns.settings.debug then
+            ns.pr(("debug: greeting from an NPC the game hides here -> %s"):format(
+                key and (key .. " (by its words)") or "no greeting with these words"))
+        end
+        if key then ns.Voice.OnGreeting(id, key, text) end
+        return
+    end
     local key = ns.Voice.GreetingKey(npc.npcID, text)
     ns.db.greetings = ns.db.greetings or {}
     if not ns.english then
@@ -462,6 +474,7 @@ ev:SetScript("OnEvent", function(_, event, ...)
             if not q.title then q.title = questTitle(id) end
             ns.char.active[id] = time()
             refreshJournal()
+            ns.Voice.OnQuestAccepted(id) -- option "Quest text only once accepted": its text plays now
         end
     elseif event == "QUEST_DATA_LOAD_RESULT" then
         local id, ok = ...

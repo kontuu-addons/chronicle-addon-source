@@ -35,17 +35,23 @@ local pageSex = {}
 -- ":orc-m", ":dwarf-w" ...), played when the one speaking has that body. The body is told by its model's file (the
 -- game gives no race for an NPC), the files found in the shares, the new bodies and the old ones some NPCs still wear
 local BODY = {
-    [1011653] = "human-m", [1000764] = "human-w", [119940] = "human-m",
+    [1011653] = "human-m", [1000764] = "human-w", [119940] = "human-m", [119563] = "human-w",
     [917116] = "orc-m", [949470] = "orc-w", [121287] = "orc-m",
     [878772] = "dwarf-m", [950080] = "dwarf-w", [118355] = "dwarf-m", [118135] = "dwarf-w",
-    [974343] = "nightelf-m", [921844] = "nightelf-w",
+    [974343] = "nightelf-m", [921844] = "nightelf-w", [120791] = "nightelf-m", [120590] = "nightelf-w",
     [900914] = "gnome-m", [940356] = "gnome-w", [119159] = "gnome-m",
     [968705] = "tauren-m", [986648] = "tauren-w", [122055] = "tauren-m",
     [1022938] = "troll-m", [1018060] = "troll-w", [122560] = "troll-m",
-    [959310] = "undead-m", [997378] = "undead-w", [121768] = "undead-m",
-    [119376] = "goblin-m", [119369] = "goblin-w", [8125066] = "goblin-m",
+    [959310] = "undead-m", [997378] = "undead-w", [121768] = "undead-m", [121608] = "undead-w",
+    [119376] = "goblin-m", [119369] = "goblin-w", [8125066] = "goblin-m", [8125068] = "goblin-w",
     [1100258] = "highelf-w",
 }
+-- a man or a woman by the body you see: the game calls some women men (Lorelae Wintersong and Geenia Sunshadow in
+-- Moonglade wear a night elf woman's body; a Ravenholdt Guard, a woman, greeted in the man's voice; thanks Simpleton),
+-- and inside dungeons it keeps the sex from addons while the body still shows. Its word counts when the body is none
+-- of these
+local BODY_SEX = { m = 2, w = 3 }
+local function sexOfBody(body) return type(body) == "string" and BODY_SEX[body:match("%-(%a)$") or ""] or nil end
 local speakerBody
 function V.SetSpeakerBody(body) speakerBody = body end
 local pageBody = {}
@@ -73,7 +79,7 @@ function V.Get(key)
     if not key or ns.settings.journalOnly then return nil end -- journal only: every line counts as unvoiced
     local body = speakerBody or pageBody[key]
     if body and ns.audio[key .. ":" .. body] then return ns.audio[key .. ":" .. body] end
-    local sex = speakerSex or pageSex[key] or sexOf("npc")
+    local sex = sexOfBody(body) or speakerSex or pageSex[key] or sexOf("npc")
     local other = (sex == 3 and ":w") or (sex == 2 and ":m") or nil
     if other then
         local e = (ns.female and ns.audio[key .. ":f" .. other]) or ns.audio[key .. other]
@@ -416,6 +422,10 @@ end
 
 local playNext
 local playingKey
+-- option "Quest text only once accepted": a new quest's text waits until you take the quest (onQuestPage)
+local held           -- the page waiting: { id = questID, key = key, speak = function }
+local accepted = {}  -- [questID] = when you took it: an auto-accept addon can take it before the page has spoken
+local playedOnAccept -- the page that started as you accepted: the window closing with it doesn't stop it
 local lastKey -- the last line that played, for Replay
 local history = {} -- the lines of this list that started, newest last: for the speaker window's Back
 local HISTORY = 10 -- lines kept for Back
@@ -604,6 +614,7 @@ end
 function V.Play(key, by)
     local entry = V.Get(key)
     if not entry then return false end
+    if held and held.key == key then held = nil end -- Listen played the page waiting for the accept: not again then
     for i = #(queue or {}), 1, -1 do if queue[i] == key then table.remove(queue, i) end end -- not twice
     owner = by
     history = {} -- a line played on its own: Back has nothing to go back to
@@ -746,21 +757,47 @@ function V.Tongue(key)
     return key
 end
 
+-- Does a line's phrase in Lore.lua match the words shown (norm)? A phrase is a stretch of the line's words; a short
+-- line is matched whole: "=hail *" is "Hail, paladin!" ("*" = the name, race or class the game filled in). Greetings
+-- and world speech (Speech.lua) both match this way
+function V.PhraseMatches(shown, phrase)
+    if phrase:sub(1, 1) == "=" then
+        local pattern = phrase:sub(2):gsub("%*", "%%a[%%a ]-")
+        return shown:match("^ *" .. pattern .. " *$") ~= nil
+    end
+    return shown:find(" " .. phrase .. " ", 1, true) ~= nil
+end
+
 function V.GreetingKey(npcID, text)
     local list = ns.Greetings(npcID)
     if not list then return nil end
     local shown = norm(text)
     for _, item in ipairs(list) do
-        local phrase = item[2]
-        if phrase:sub(1, 1) == "=" then
-            -- a short greeting, matched whole: "=hail *" is "Hail, paladin!" ("*" = the name, race or class the
-            -- game filled in)
-            local pattern = phrase:sub(2):gsub("%*", "%%a[%%a ]-")
-            if shown:match("^ *" .. pattern .. " *$") then return V.Tongue(item[1]) end
-        elseif shown:find(" " .. phrase .. " ", 1, true) then
-            return V.Tongue(item[1])
+        if V.PhraseMatches(shown, item[2]) then return V.Tongue(item[1]) end
+    end
+end
+
+-- Inside dungeons and raids the game keeps the NPC you talk to from addons: no name or id, only the body (the Disciple
+-- of Naralex never greeted anyone; thanks Donkeyman). Its greeting is found by the words instead, among the NPCs who
+-- may greet you in such places (Lore.hiddenGreet, lowest id first, each with its body: "tauren-m"). Where some say
+-- the same words, the one with the body of the one you talk to (the Lunar Festival's elders), then one with a voice,
+-- else the first (the Gordok ogres' "Hail to da new king!": one of their voices for them all). Returns key, npcID
+function V.GreetingKeyHidden(text, body)
+    local list = ns.Lore and ns.Lore.hiddenGreet
+    if not list or type(text) ~= "string" then return nil end
+    local shown = norm(text)
+    local best, bestID, rank
+    for _, npc in ipairs(list) do
+        for _, item in ipairs(ns.Greetings(npc[1]) or {}) do
+            if V.PhraseMatches(shown, item[2]) then
+                local key = V.Tongue(item[1])
+                local r = (body and npc[2] == body and 2 or 0) + (ns.audio[key] and 1 or 0)
+                if not rank or r > rank then best, bestID, rank = key, npc[1], r end
+                break
+            end
         end
     end
+    return best, bestID
 end
 
 local function isGreeting(key) return key and (key:sub(1, 4) == "gos:" or key:sub(1, 3) == "qg:") end
@@ -957,46 +994,80 @@ function onQuestPage(questID, kind, text, female)
         if entry and not ns.settings.voice then ns.pr("debug: voice is turned off (/lore voice)") end
         if entry and ns.settings.skipHeard and ns.char.heard[key] then ns.pr("debug: skipped, already heard (option: don't repeat lines)") end
     end
-    if ns.settings.voice and entry then
-        local heard = ns.char.heard
-        -- a welcome you've been listening to for a while and then clicked past (thanks tranced93) stops for the quest,
-        -- also when the quest page itself stays quiet (already heard). A quest that opens right after the welcome
-        -- began (an auto-accept addon, a quick click) lets it finish first, then plays: in the background, as before
-        local cutWelcome = handle and playingKey ~= key and isGreeting(playingKey) and GetTime() - startedTime >= 2
-        and ns.settings.questEndsGreeting ~= false
-        if handle and playingKey == key then
-            -- the same page event fired twice: keep talking, don't restart
-        elseif ns.settings.skipHeard and heard[key] then
-            if cutWelcome then V.Skip() end
-        else
-            local now = playingKey and handle and V.Get(playingKey)
-            -- nobody is cut off: whoever is talking finishes first, and every page you open waits its turn, in
-            -- order (several quests picked up in a row all get their voice; the speaker window's X skips ahead).
-            -- A line counts as heard once it has really started (start below), not while it is still waiting.
-            -- except a greeting: opening a quest means you've moved on, so the quest page takes over (long
-            -- welcome speeches kept talking over the quest; thanks tranced93)
-            if now and playingKey ~= key and not cutWelcome then
-                local waiting = false
-                for _, k in ipairs(queue or {}) do if k == key then waiting = true end end
-                if not waiting then V.Enqueue(key) end
+    local function speak()
+        if ns.settings.voice and entry then
+            local heard = ns.char.heard
+            -- a welcome you've been listening to for a while and then clicked past (thanks tranced93) stops for the
+            -- quest, also when the quest page itself stays quiet (already heard). A quest that opens right after the
+            -- welcome began (an auto-accept addon, a quick click) lets it finish first, then plays: in the background
+            local cutWelcome = handle and playingKey ~= key and isGreeting(playingKey) and GetTime() - startedTime >= 2
+            and ns.settings.questEndsGreeting ~= false
+            if handle and playingKey == key then
+                -- the same page event fired twice: keep talking, don't restart
+            elseif ns.settings.skipHeard and heard[key] then
+                if cutWelcome then V.Skip() end
             else
-                V.Play(key)
+                local now = playingKey and handle and V.Get(playingKey)
+                -- nobody is cut off: whoever is talking finishes first, and every page you open waits its turn, in
+                -- order (several quests picked up in a row all get their voice; the speaker window's X skips ahead).
+                -- A line counts as heard once it has really started (start below), not while it is still waiting.
+                -- except a greeting: opening a quest means you've moved on, so the quest page takes over (long
+                -- welcome speeches kept talking over the quest; thanks tranced93)
+                if now and playingKey ~= key and not cutWelcome then
+                    local waiting = false
+                    for _, k in ipairs(queue or {}) do if k == key then waiting = true end end
+                    if not waiting then V.Enqueue(key) end
+                else
+                    V.Play(key)
+                end
+            end
+        elseif ns.settings.voice and ns.settings.ttsFallback and text then
+            local heard = ns.char.heard
+            if not (ns.settings.skipHeard and heard["tts:" .. key]) and V.Speak(text, female) then
+                heard["tts:" .. key] = true
             end
         end
-    elseif ns.settings.voice and ns.settings.ttsFallback and text then
-        local heard = ns.char.heard
-        if not (ns.settings.skipHeard and heard["tts:" .. key]) and V.Speak(text, female) then
-            heard["tts:" .. key] = true
-        end
+    end
+    if V.WaitsForAccept(questID, kind) then
+        -- option "Quest text only once accepted": it plays when you take the quest (V.OnQuestAccepted), the man's or
+        -- the woman's voice noted now, while they're on screen; Listen plays it before that
+        held = { id = questID, key = key, speak = speak }
+        if ns.settings.debug then ns.pr("debug: the quest text waits until you accept the quest (option)") end
+    else
+        speak()
     end
     if not entry and not silenced and ns.PackHint then ns.PackHint(questID) end
     V.UpdateQuestButton()
 end
 
+-- option "Quest text only once accepted": a new quest's text plays once you take the quest, not when its window
+-- opens. A leveling addon hands in a quest, the giver's next one opens by itself and started talking, also when it is
+-- never taken (thanks Donkeyman). Turn-in pages play as before. DialogueUI's own auto-play asks here too
+---@param questID number|string
+---@param kind string?
+function V.WaitsForAccept(questID, kind)
+    if not (ns.settings.waitForAccept and kind == "detail") then return false end
+    local t = accepted[questID]
+    return not (t and GetTime() - t < 30)
+end
+
+function V.OnQuestAccepted(questID)
+    if type(questID) ~= "number" then return end
+    accepted[questID] = GetTime()
+    local h = held
+    if not (h and h.id == questID) then return end
+    held = nil
+    playedOnAccept = h.key
+    h.speak()
+end
+
+-- the page that started as you took its quest: the quest window closing with the accept doesn't stop it
+function V.PlayedOnAccept() return playedOnAccept end
+
 function V.OnQuestClosed()
     -- only NPC lines stop with the window; the narrator's recap after a turn-in keeps going
     local k = V.PlayingKey()
-    if ns.settings.stopOnClose and k and k:sub(1, 1) == "q" then
+    if ns.settings.stopOnClose and k and k:sub(1, 1) == "q" and k ~= playedOnAccept then
         local pending = queue
         V.Stop()
         if pending and #pending > 0 then V.PlayQueue(pending, nil, true) end

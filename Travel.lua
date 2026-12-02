@@ -37,7 +37,8 @@ hooksecurefunc("TakeTaxiNode", function(slot)
 end)
 
 local function onFlight()
-    if not (ns.settings.flightStory and destination and UnitOnTaxi("player")) then return end
+    -- the note, or only what it offers, played (Reminder.Wanted)
+    if not (ns.Reminder and ns.Reminder.Wanted("flightStory") and destination and UnitOnTaxi("player")) then return end
     local zone = nodeZone(destination)
     destination = nil
     if zone and ns.Reminder then ns.Reminder.ShowFlight(zone) end

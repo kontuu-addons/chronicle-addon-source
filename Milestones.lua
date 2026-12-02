@@ -77,7 +77,8 @@ function M.Reached()
 end
 
 local function onLevel(level)
-    if not ns.settings.levelMilestones or level % 10 ~= 0 then return end
+    -- the note, or only its line (Reminder.Wanted)
+    if not (ns.Reminder and ns.Reminder.Wanted("levelMilestones")) or level % 10 ~= 0 then return end
     local faction = UnitFactionGroup("player")
     local side = faction == "Horde" and "H" or "A"
     local _, race = UnitRace("player")

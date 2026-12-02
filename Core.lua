@@ -148,6 +148,7 @@ local DEFAULTS = {
     chroniclePause = false, -- "Tell my chronicle" stops after each chapter until you press Continue
     journalScale = 1,    -- the journal's size
     stopOnClose = false, -- keep talking after the quest window closes (works with auto-accept addons)
+    waitForAccept = false, -- a new quest's text waits until you accept the quest (thanks Donkeyman)
     speaker = true,      -- show the "now speaking" bar
     lockSpeaker = false, -- the speaker window can't be dragged
     speakerStays = false, -- the speaker window stays up after the last line until it is closed
@@ -393,6 +394,15 @@ local function settingsOnce(db)
     if not db.campfireAutoOff then db.settings.campfireAuto = false; db.campfireAutoOff = true end
     -- and so did the story on flights
     if not db.flightStoryAutoOff then db.settings.flightStoryAuto = false; db.flightStoryAutoOff = true end
+    -- a note's box turned its lines off too until the two came apart (Reminder.lua AUTO: each note's box and its
+    -- "...by themselves" box): a note turned off before (its box, or "Don't show these") keeps its lines quiet
+    if not db.notesApart then
+        for _, note in ipairs({ "bestiary", "zoneIntro", "flightStory", "campfire", "levelMilestones", "zoneRecap",
+            "dungeonStory" }) do
+            if db.settings[note] == false then db.settings[note .. "Auto"] = false end
+        end
+        db.notesApart = true
+    end
 end
 
 local ev = CreateFrame("Frame")
