@@ -205,6 +205,42 @@ local function zoneMapID(zone)
     return mapIDs[zone]
 end
 
+-- The places of a zone the game's own map shows as explored: the map's pieces of fog lifted for this character
+-- (C_MapExplorationInfo), matched by where they lie to the pieces Lore placeArt has for each place (the same
+-- WorldMapOverlay rows, tools/place_art.py). Chronicle counted a place found only once you walked into it while it had
+-- its line, so the places of the lands from 30 to 60, which got their lines in 1.6.1, all glowed for a character who
+-- had explored them long before, and so did all a character explored before Chronicle came (the user, 2026-12-02, at
+-- Stranglethorn Vale: "the places part doesnt know what subzones i have already explored??"). These count as found:
+-- no glow, in the journal's Places. The narrator's own record (Areas.lua, areaSeen) is left alone, so the line still
+-- plays the first time you walk in. The small places inside others (a mine, an inn) have no piece: walked into only.
+function M.ExploredPlaces(zone, mapID)
+    local out = {}
+    local art = ns.Lore and ns.Lore.placeArt and ns.Lore.placeArt[zone]
+    local api = C_MapExplorationInfo and C_MapExplorationInfo.GetExploredMapTextures
+    if not (art and art.places and api) then return out end
+    if not mapID and C_Map and C_Map.GetMapChildrenInfo and Enum and Enum.UIMapType then mapID = zoneMapID(zone) end
+    if not mapID then return out end
+    local ok, list = pcall(api, mapID)
+    if not (ok and type(list) == "table") then return out end
+    local lifted = {}
+    for _, t in ipairs(list) do
+        local x, y = type(t) == "table" and tonumber(t.offsetX), type(t) == "table" and tonumber(t.offsetY)
+        if x and y then lifted[("%d,%d"):format(math.floor(x + 0.5), math.floor(y + 0.5))] = true end
+    end
+    if not next(lifted) then return out end
+    for name, pieces in pairs(art.places) do
+        for piece in pieces:gmatch("[^;]+") do
+            local x, y = strsplit(",", piece)
+            x, y = tonumber(x), tonumber(y)
+            if x and y and lifted[("%d,%d"):format(x, y)] then
+                out["area:" .. zone .. ":" .. name] = true
+                break
+            end
+        end
+    end
+    return out
+end
+
 -- The way into Blackrock Mountain for a quest given inside it (a giver the world map cannot show): the game's own
 -- dungeon entrance, on the Horde side from Searing Gorge, on the Alliance side from the Burning Steppes
 local BLACKROCK = { ["Blackrock Depths"] = true, ["Blackrock Spire"] = true, ["Molten Core"] = true, ["Blackwing Lair"] = true }
@@ -353,10 +389,11 @@ local function addPlaceGlow(map, zone)
     glow:SetFrameLevel(canvas:GetFrameLevel() + 2400) -- over the map and what you've explored of it, under our pins
     glow:Show()
     local seen, nt = ns.char.areaSeen or {}, 0
+    local explored = M.ExploredPlaces(zone, map:GetMapID()) -- found on the game's own map: no glow either
     local drawn, names, spots = {}, {}, {} -- pieces drawn already; the names at each spot, and the spots in order
     for name, pieces in pairs(art.places) do
         local key = "area:" .. zone .. ":" .. name
-        if ns.audio[key] and not seen[key] then
+        if ns.audio[key] and not seen[key] and not explored[key] then
             local named = false
             for piece in pieces:gmatch("[^;]+") do
                 local x, y, pw, ph, cx, cy, files = strsplit(",", piece)

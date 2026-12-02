@@ -1417,10 +1417,12 @@ local function renderZone(zone)
     -- places in the zone this character has walked into: the narrator's line again (Areas.lua; thanks Lukey_Q)
     local prefix = "area:" .. zone .. ":"
     local seen, total = {}, 0
+    -- and those the game's own map shows explored (Map.lua ExploredPlaces: explored before their line came)
+    local explored = ns.Map and ns.Map.ExploredPlaces and ns.Map.ExploredPlaces(zone) or {}
     for key in pairs(ns.audio or {}) do
         if type(key) == "string" and key:sub(1, #prefix) == prefix and not key:find(":", #prefix + 1, true) then
             total = total + 1
-            if ns.char.areaSeen and ns.char.areaSeen[key] then seen[#seen + 1] = key end
+            if (ns.char.areaSeen and ns.char.areaSeen[key]) or explored[key] then seen[#seen + 1] = key end
         end
     end
     if #seen > 0 then
@@ -2680,10 +2682,12 @@ end
 -- Every named place this character has walked into (Areas.lua: the narrator's line the first time), land by land, the
 -- lands you were in last first: click one to hear it again (the user wanted "an overview of stuff i forgot"; the
 -- places sat only at the bottom of each zone's page). Places not visited yet are only counted, or named with Show
--- what's left. From the voice packs: the lines are spoken only, so there are none without the voices.
+-- what's left. From the voice packs: the lines are spoken only, so there are none without the voices. The places the
+-- game's own map shows explored count too (Map.lua ExploredPlaces: explored before their line came, or before Chronicle).
 local function placeBook()
     local byZone, lands, found, total = {}, {}, 0, 0
     local seen = ns.char.areaSeen or {}
+    local explored = {} -- each land's, asked once
     for key in pairs(ns.audio or {}) do
         local zone, place
         if type(key) == "string" then zone, place = key:match("^area:([^:]+):([^:]+)$") end
@@ -2692,9 +2696,10 @@ local function placeBook()
             if not l then
                 l = { zone = zone, seen = {}, total = 0, last = 0 }
                 byZone[zone] = l; lands[#lands + 1] = l
+                explored[zone] = ns.Map and ns.Map.ExploredPlaces and ns.Map.ExploredPlaces(zone) or {}
             end
             l.total, total = l.total + 1, total + 1
-            if seen[key] then
+            if seen[key] or explored[zone][key] then
                 found = found + 1
                 l.seen[#l.seen + 1] = { key = key, name = place }
                 l.last = math.max(l.last, type(seen[key]) == "number" and seen[key] or 1)
