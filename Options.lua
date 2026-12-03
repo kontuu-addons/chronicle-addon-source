@@ -46,7 +46,7 @@ local MORE = {
     ttsFallback = true, speakerStays = true,
     chroniclePause = true, zoneRecap = true, dungeonStory = true, logStory = true, tips = true, levelMilestones = true,
     flightStory = true, zoneIntroAuto = true, zoneRecapAuto = true, dungeonStoryAuto = true, levelMilestonesAuto = true,
-    flightStoryAuto = true, campfireAuto = true,
+    flightStoryAuto = true, campfireAuto = true, ["Place note time"] = true,
     hideUnfound = true, showLeft = true, questTabs = true, newMarker = true,
     questHints = true, questMarkers = true, minimapFree = true,
     shareNudge = true,
@@ -331,6 +331,11 @@ local function build()
     box("zoneIntro", L["Welcome to new zones"], orLines(L["The first time you enter a zone, a short introduction to it, read by the narrator."], L["Play zone welcomes by themselves"]))
     box("zoneIntroAuto", L["Play zone welcomes by themselves"], L["A zone's welcome plays by itself the first time you enter it, after anyone who is talking. Untick to only get the note, and click Listen to hear it."])
     box("areaIntros", L["Tell me about new places"], L["The first time you walk into a named place inside a zone, like a village or a ruin, the narrator says a line or two about it. Only when nobody else is talking."])
+    box("placeNotes", L["A note for each new place"], L["A small note says when a new place goes into Places in your journal. Left-click it to hear the place's line, right-click to open Places. With \"Tell me about new places\" off, the note still comes and the line waits for your click. /placenote shows a sample to move."])
+    slider(L["Place note time"], L["How long the \"Place recorded\" note stays (longer while the mouse is over it). Also /placenote 15."],
+        3, 30, 1, function() return ns.PlaceNoteSeconds and ns.PlaceNoteSeconds() or 10 end,
+        function(v) ns.settings.placeNoteSecs = math.floor(v + 0.5) end,
+        function(v) return math.floor(v + 0.5) .. " s" end, function() return ns.settings.placeNotes ~= false end)
     box("zoneRecap", L["\"Previously in...\" reminders"], orLines(L["After a day or more away, shows how far you are in the zone's story: the chapters under way, and the narrator tells where you left each one."], L["Play \"Previously in...\" by itself"]))
     box("zoneRecapAuto", L["Play \"Previously in...\" by itself"], L["The story so far plays by itself when the reminder comes up, after anyone who is talking. Off: click Listen on the reminder to hear it."])
     box("dungeonStory", L["Dungeon stories"], orLines(L["Walking into a dungeon or raid, a note offers its story. The first time you beat one of its bosses, the narrator tells who it was, and after the last one how the story ends."], L["Play dungeon stories by themselves"]))

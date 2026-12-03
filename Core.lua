@@ -163,6 +163,8 @@ local DEFAULTS = {
                          -- were under "Previously in..." until 1.1.3: turning that off hid them too)
     zoneIntro = true,    -- "Welcome to <zone>" the first time you enter a zone
     areaIntros = true,   -- a line about a named place in a zone (Bloodhoof Village) the first time you enter it
+    placeNotes = true,   -- a small "Place recorded" note when a new place goes into the journal's Places (thanks AstroCat)
+    placeNoteSecs = 10,  -- how long that note stays, 3 to 30 seconds
     skipHeard = true,    -- don't auto-play a line this character has already heard
     greetings = true,    -- voice NPC greetings (gossip window / quest greeting)
     greetCooldown = 10,

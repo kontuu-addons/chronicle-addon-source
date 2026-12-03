@@ -3,6 +3,7 @@
 -- someone talks (or in a fight) is found all the same, and its line gets its turn the next time you're there. Places
 -- without a line yet are kept for /lore share.
 local _, ns = ...
+local L = ns.L
 
 -- The game's name for where you are -> the place whose line tells it. WoW: Forever renamed a few places since their
 -- line was written under the old name (thanks AstroCat: Crusader's Outpost in Tirisfal never told its line, so the
@@ -75,6 +76,135 @@ function ns.Areas.LetGoVoiced()
     end
 end
 
+-- "Place recorded": a small note the moment a new place goes into the journal's Places, in Chronicle's colours, with a
+-- soft page turn. Left-click plays the place's line, right-click opens the land's Places; drag it anywhere, Shift-right-
+-- click puts it back, /placenote shows a sample to move it. It stays placeNoteSecs (10 to start, 3 to 30 under
+-- Options; longer while the mouse is over it) and fades over its last second. With "Tell me about new places" off the
+-- note still comes, so the line can wait for a click, like the other notes' "...by themselves" boxes (thanks AstroCat).
+-- A place with no line yet gets a quieter grey note, once per character, so it doesn't look missed.
+local function noteSeconds()
+    local n = tonumber(ns.settings and ns.settings.placeNoteSecs)
+    if not n then return 10 end
+    return math.max(3, math.min(30, math.floor(n + 0.5)))
+end
+ns.PlaceNoteSeconds = noteSeconds -- the slider under Options
+local note
+local function showNote(place, key, sample, zone, unvoiced)
+    if not sample and ns.settings.placeNotes == false then return end
+    if not note then
+        local t = CreateFrame("Button", nil, UIParent, "BackdropTemplate")
+        t:SetSize(300, 46)
+        -- where it was dragged to (saved with the settings), else below the zone name at the top
+        local function placeAt()
+            local pos = ns.settings.placeNotePos
+            t:ClearAllPoints()
+            if type(pos) == "table" and type(pos[1]) == "number" and type(pos[2]) == "number" then
+                t:SetPoint("TOP", UIParent, "BOTTOMLEFT", pos[1], pos[2])
+            else
+                t:SetPoint("TOP", UIParent, "TOP", 0, -230)
+            end
+        end
+        placeAt()
+        t:SetMovable(true); t:RegisterForDrag("LeftButton")
+        t:SetScript("OnDragStart", function(self) GameTooltip:Hide(); self.dragging = true; self:StartMoving() end)
+        t:SetScript("OnDragStop", function(self)
+            self:StopMovingOrSizing()
+            self.dragging = nil
+            local x, top = self:GetCenter(), self:GetTop()
+            ns.settings.placeNotePos = { x, top }
+            placeAt()
+        end)
+        t:SetFrameStrata("MEDIUM")
+        t:SetClampedToScreen(true)
+        t:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+        t:SetBackdropColor(0.06, 0.05, 0.04, 0.92)
+        t:SetBackdropBorderColor(0.55, 0.45, 0.25, 1)
+        local icon = t:CreateTexture(nil, "ARTWORK")
+        icon:SetSize(30, 30); icon:SetPoint("LEFT", 8, 0)
+        icon:SetTexture("Interface\\Icons\\INV_Misc_Map_01")
+        t.title = t:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        t.title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 8, 0); t.title:SetPoint("RIGHT", -8, 0); t.title:SetJustifyH("LEFT")
+        t.title:SetWordWrap(false)
+        t.sub = t:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        t.sub:SetPoint("TOPLEFT", t.title, "BOTTOMLEFT", 0, -3); t.sub:SetPoint("RIGHT", -8, 0)
+        t.sub:SetJustifyH("LEFT"); t.sub:SetWordWrap(false)
+        t:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        t:SetScript("OnClick", function(self, button)
+            if button == "RightButton" and IsShiftKeyDown() then -- back to where it started
+                ns.settings.placeNotePos = nil
+                placeAt()
+                return
+            end
+            self:Hide()
+            GameTooltip:Hide()
+            if self.sample or self.unvoiced then return end -- nothing to play or open
+            if button == "RightButton" then
+                ns.Journal.ShowPlaces(self.zone)
+            elseif self.key and ns.Voice.Get(self.key) then
+                ns.Voice.Play(self.key)
+            end
+        end)
+        t:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:AddLine(self.title:GetText())
+            local line = self.key and ns.Voice.Subtitle(self.key)
+            if line then GameTooltip:AddLine(line, 1, 1, 1, true) end
+            if self.unvoiced then
+                GameTooltip:AddLine(L["Chronicle has no line for this place yet, so it isn't in Places. It goes out with /lore share."], 1, 1, 1, true)
+                GameTooltip:AddLine(L["Click: close."], 0.6, 0.6, 0.6, true)
+            else
+                GameTooltip:AddLine(L["Left-click: hear it. Right-click: open Places."], 0.6, 0.6, 0.6, true)
+            end
+            GameTooltip:AddLine(L["Drag to move. Shift-right-click: put it back."], 0.6, 0.6, 0.6, true)
+            GameTooltip:Show()
+        end)
+        t:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        t:SetScript("OnUpdate", function(self)
+            if self:IsMouseOver() or self.dragging then self.hideAt = GetTime() + 2 end
+            local left = (self.hideAt or 0) - GetTime()
+            if left <= 0 then self:Hide() else self:SetAlpha(math.min(1, left)) end
+        end)
+        t:Hide()
+        note = t
+    end
+    note.key, note.sample, note.zone, note.unvoiced = key, sample, zone, unvoiced
+    if unvoiced then -- quieter and grey: seen, but no line yet
+        note.title:SetText((L["New place found: %s"]):format(place))
+        note.sub:SetText(L["No line in Chronicle yet. It goes out with /lore share."])
+        note:SetBackdropBorderColor(0.4, 0.4, 0.4, 1)
+        note.title:SetTextColor(0.8, 0.8, 0.8)
+    else
+        note.title:SetText((L["Place recorded: %s"]):format(place))
+        note.sub:SetText(sample and L["A sample: drag it where you like."] or L["Added to Places in your journal."])
+        note:SetBackdropBorderColor(0.55, 0.45, 0.25, 1)
+        note.title:SetTextColor(1, 0.82, 0)
+    end
+    note.hideAt = GetTime() + (sample and 20 or noteSeconds())
+    note:SetAlpha(1)
+    note:Show()
+    if unvoiced then return end -- no page turn: nothing went into the book
+    local kit = SOUNDKIT and SOUNDKIT.IG_ABILITY_PAGE_TURN
+    if kit then pcall(PlaySound, kit, "SFX") end
+end
+
+-- /placenote: a sample note to move without waiting for a new place (/placenote new: the grey one); /placenote 15: it
+-- stays 15 seconds
+SLASH_CHRONICLEPLACENOTE1 = "/placenote"
+SlashCmdList.CHRONICLEPLACENOTE = function(msg)
+    if not ns.settings then return end
+    msg = (msg or ""):lower()
+    local secs = tonumber(msg:match("^%s*(%d+)%s*$"))
+    if secs then
+        ns.settings.placeNoteSecs = math.max(3, math.min(30, secs))
+        ns.pr((L["place notes stay %d seconds (Options, Journal: Place note time)."]):format(noteSeconds()))
+        if ns.Options and ns.Options.Refresh then ns.Options.Refresh() end
+    elseif msg:find("new") then
+        showNote(L["Sample Place"], nil, true, nil, true)
+    else
+        showNote(L["Sample Place"], nil, true)
+    end
+end
+
 local function onArea()
     if not (ns.char and ns.settings) or ns.settings.journalOnly then return end
     -- on a flight the places only pass below: they wait until you go there yourself (thanks tranced93)
@@ -94,12 +224,21 @@ local function onArea()
             ns.db.areas[zone] = ns.db.areas[zone] or {}
             ns.db.areas[zone][place] = true
         end
+        -- a quiet note, once per character, so a place with no line yet doesn't look missed
+        local found = ns.char.areaUnvoiced or {}
+        ns.char.areaUnvoiced = found
+        if not found[key] then
+            found[key] = time()
+            showNote(place, key, nil, zone, true)
+        end
         return
     end
     -- found the moment you walk in, whatever else goes on: the journal's Places counts it. A place walked into while a
     -- quest talked, in a fight or with a line paused wasn't counted at all, so most of a land's places could go
     -- missing (Drazzan: Silverpine's Places said 1 of 23 after seven chapters there)
+    local isNew = not seen[key]
     seen[key] = seen[key] or time()
+    if isNew then showNote(place, key, nil, zone) end
     -- with the place intros off (another addon tells the places, AstroCat), the place goes into Places quietly, to
     -- hear from there
     if not ns.settings.areaIntros then untold[key] = nil return end
