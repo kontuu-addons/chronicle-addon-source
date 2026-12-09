@@ -144,7 +144,9 @@ local function create(host)
     p.journal:SetSize(80, 20); ns.FitButton(p.journal)
     p.journal:SetPoint("LEFT", p.play, "RIGHT", 4, 0)
     p.journal:SetText(L["Journal"])
-    p.journal:SetScript("OnClick", function(b) if b.chapter then ns.Journal.Open(b.chapter) end end)
+    -- the journal it opens would come up under it (see journalOpen): the page goes at once, and is back when the
+    -- journal closes
+    p.journal:SetScript("OnClick", function(b) if b.chapter then ns.Journal.Open(b.chapter); p:Hide() end end)
     -- Quest hints (option): where this quest's objectives are, on the map
     p.hint = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
     p.hint:SetSize(76, 20); ns.FitButton(p.hint) -- room for "Hide hint"
@@ -158,8 +160,17 @@ local function create(host)
     return p
 end
 
+-- The journal open, however it was opened (the page's Journal button, a key, a pin): the page steps aside until it
+-- closes. The page sits on a layer one strata above the map (ns.Overlay), out of reach of the journal's own raise,
+-- and stayed over the journal, its buttons covered, until the map closed (thanks Rhyzomatic)
+local function journalOpen()
+    local journal = _G.ChronicleJournalFrame
+    return journal and journal:IsShown()
+end
+
 local function update()
     if not panel then return end
+    if journalOpen() then panel:Hide(); return end
     local id = ns.settings.logStory and ns.char and selectedQuestID()
     local arc, step = nil, nil
     if id then arc, step = chapterOf(id) end

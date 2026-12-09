@@ -256,6 +256,9 @@ local function channelOff()
     local function off(cvar) local v = GetCVar and GetCVar(cvar) return v ~= nil and tonumber(v) == 0 end
     return off("Sound_EnableAllSound") or off(ch.on)
 end
+-- the game's sound off for the voices (all sound, or the channel they play on): no line can play, and nothing shows.
+-- Areas.lua keeps a place's line for a visit with the sound on.
+V.SoundOff = channelOff
 local function channelOffMessage(first)
     local id, ch = V.Channel()
     if id == "Dialog" then
@@ -969,10 +972,16 @@ local function versionKey(questID, kind, key, text)
     return key
 end
 
--- A quest page played from the journal or the quest log: the version you were given, by the text you recorded
+-- A quest page played from the journal or the quest log: the version you were given, by the text you recorded, in the
+-- voice of the NPC you had it from (or handed it to) when there is a recording of theirs. The Islander comes from the
+-- warrior trainer of every capital: the log played Torm Ragetotem to one who took it from Baltus Fowler (Donkeyman)
 function V.PageKey(questID, kind)
     local q = ns.db and ns.db.quests[questID]
-    return versionKey(questID, kind, "q" .. questID .. ":" .. kind, q and q[kind] or "")
+    local key = "q" .. questID .. ":" .. kind
+    local npc = q and (kind == "detail" and q.giver or q.ender)
+    local npcID = type(npc) == "table" and (npc.kind == nil or npc.kind == "Creature") and tonumber(npc.npcID)
+    if npcID and V.Get(key .. ":n" .. npcID) then key = key .. ":n" .. npcID end
+    return versionKey(questID, kind, key, q and q[kind] or "")
 end
 
 -- The key for a quest page, with the right speaker when several NPCs give it (nil: stay silent). For DialogueUI.
@@ -1201,8 +1210,22 @@ table.insert(ns.onLogin, function()
     end)
     recapBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
     recapBtn:Hide()
-    -- the same two as tabs on the window's right side, like the journal's (option "Side tabs on the quest window")
+    -- the same two as tabs on the window's right side, like the journal's (option "Side tabs on the quest window"):
+    -- the game's own side tab where it has one (the icon fills the tab, cut to its shape), else one of our own
     local function sideTab(icon, onClick, tip)
+        local ok, tab = pcall(CreateFrame, "Button", nil, layer, "LargeSideTabButtonTemplate")
+        if ok and tab and tab.Icon and tab.SetFillToInterior and tab.SetCustomOnMouseUpHandler then
+            tab.Icon:SetTexture(icon)
+            tab:SetFillToInterior(true)
+            tab.icon = tab.Icon -- the code below swaps the icon (Listen / Stop)
+            tab:SetCustomOnMouseUpHandler(function(self, button, upInside)
+                if button == "LeftButton" and upInside then onClick(self) end
+            end)
+            tab.tooltipText = "" -- its text comes from tip(), which knows whether it talks
+            function tab:GetTooltipTextSetupFunction() return function() tip(self) return true end end
+            tab:Hide()
+            return tab
+        end
         local b = CreateFrame("Button", nil, layer)
         b:SetSize(48, 48)
         b.bg = b:CreateTexture(nil, "BACKGROUND")

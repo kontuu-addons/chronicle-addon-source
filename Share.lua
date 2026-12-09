@@ -226,12 +226,14 @@ local function getFrame()
     f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
     f:SetBackdropColor(0.06, 0.05, 0.04, 0.97)
     f:SetBackdropBorderColor(0.55, 0.45, 0.25, 1)
+    ns.ForeverLook(f)
     f:EnableMouse(true); f:SetMovable(true); f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", f.StartMoving); f:SetScript("OnDragStop", f.StopMovingOrSizing)
     tinsert(UISpecialFrames, "ChronicleShareFrame")
     fill(f, function() f:Hide() end)
     local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", 2, 2)
+    if f.metal then close:SetFrameLevel(f.metal:GetFrameLevel() + 1) end -- on top of Forever's metal, as the game's X
     -- hides it itself: the game's own close refuses an addon's window in a fight (Journal.lua); B with a controller
     close:SetScript("OnClick", function() f:Hide() end)
     f.CloseButton = close
@@ -278,6 +280,7 @@ local function getNudge()
     t:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
     t:SetBackdropColor(0.06, 0.05, 0.04, 0.92)
     t:SetBackdropBorderColor(0.55, 0.45, 0.25, 1)
+    ns.ForeverLook(t)
     t:EnableMouse(true)
     local icon = t:CreateTexture(nil, "ARTWORK")
     icon:SetSize(40, 40); icon:SetPoint("TOPLEFT", 10, -19)
@@ -297,6 +300,7 @@ local function getNudge()
     later:SetScript("OnClick", function() t:Hide() end)
     local close = CreateFrame("Button", nil, t, "UIPanelCloseButton")
     close:SetSize(24, 24); close:SetPoint("TOPRIGHT", 0, 0)
+    if t.metal then close:SetFrameLevel(t.metal:GetFrameLevel() + 1) end -- on top of Forever's metal, as the game's X
     close:SetScript("OnClick", function() t:Hide() end) -- the game's own close refuses it in a fight (Journal.lua)
     t.kind = "shareNudge"
     if ns.Reminder and ns.Reminder.AddOffLink then ns.Reminder.AddOffLink(t) end
