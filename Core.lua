@@ -163,6 +163,9 @@ local DEFAULTS = {
                          -- were under "Previously in..." until 1.1.3: turning that off hid them too)
     zoneIntro = true,    -- "Welcome to <zone>" the first time you enter a zone
     areaIntros = true,   -- a line about a named place in a zone (Bloodhoof Village) the first time you enter it
+    placeNotes = false,  -- a small "Place recorded" note when a new place goes into the journal's Places (AstroCat's;
+                         -- for those who turn it on: a note and a sound for every place, on top of the narrator)
+    placeNoteSecs = 10,  -- how long that note stays, 3 to 30 seconds
     skipHeard = true,    -- don't auto-play a line this character has already heard
     greetings = true,    -- voice NPC greetings (gossip window / quest greeting)
     greetCooldown = 10,
@@ -314,16 +317,50 @@ function ns.FancyBorder(f)
     return b
 end
 
+-- Forever's look on one of our windows, the same on all of them: the dark rock of the game's windows inside and the
+-- diamond-metal border around. False where the client has no such border: the window keeps its plain look.
+function ns.ForeverLook(f)
+    local border = ns.FancyBorder(f)
+    if not border then return false end
+    local rock = f:CreateTexture(nil, "BACKGROUND", nil, -7)
+    rock:SetTexture("Interface\\FrameGeneral\\UI-Background-Rock", "REPEAT", "REPEAT")
+    rock:SetHorizTile(true); rock:SetVertTile(true); rock:SetAllPoints()
+    if f.SetBackdropColor then f:SetBackdropColor(0, 0, 0, 0); f:SetBackdropBorderColor(0, 0, 0, 0) end
+    f.rock, f.metal = rock, border
+    return true
+end
+
+-- The game's inner frame (the dark inset inside its windows) around a box of ours, like a portrait. False where the
+-- client has none: the box keeps its own edge.
+function ns.ForeverInset(f)
+    if not (NineSliceUtil and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo("UI-Frame-InnerTopLeft")) then
+        return false
+    end
+    local ok, n = pcall(CreateFrame, "Frame", nil, f, "NineSlicePanelTemplate")
+    if not (ok and n) or not pcall(NineSliceUtil.ApplyLayoutByName, n, "InsetFrameTemplate") then return false end
+    n:SetFrameLevel(f:GetFrameLevel() + 5)
+    n:EnableMouse(false)
+    if f.SetBackdropBorderColor then f:SetBackdropBorderColor(0, 0, 0, 0) end
+    return true
+end
 -- A layer of our own over a Blizzard window, for Chronicle's buttons on it. Buttons made as children of a
 -- Blizzard window get picked up by the game's gamepad mode when it scans that window, which taints its code
 -- and blocks protected calls ("tried to call SetPreferredGamepadInteractTarget"). Hooking the window's OnShow
 -- did the same: our code then ran inside the game's own, just before it made that call. So nothing of ours
 -- touches the window at all: one watcher of our own looks every tenth of a second whether it is open, and
--- shows the layer (same place, drawn just above it) or hides it.
+-- shows the layer (same place, same scale, drawn just above it) or hides it.
 local layers = {}
 -- the layer sits one strata above its window: a "toplevel" window (the book's) is raised over everything at its own
 -- strata when it opens or is clicked, which covered the layer (the Listen button only showed as the book closed)
 local ABOVE = { BACKGROUND = "LOW", LOW = "MEDIUM", MEDIUM = "HIGH", HIGH = "DIALOG" }
+-- the layer takes on its window's scale, so what's on it grows, shrinks and moves with the window: on a window scaled
+-- by MoveAny, MapUtils or its own scale, Chronicle's buttons and panels kept the interface's own size, sat apart from
+-- where they belong, and a dragged one landed somewhere else (thanks AstroCat)
+local function fit(o, target)
+    local ui, own = UIParent:GetEffectiveScale(), target:GetEffectiveScale()
+    local s = ui and own and ui > 0 and own / ui
+    if s and s > 0.05 and s < 20 and math.abs(o:GetScale() - s) > 0.001 then o:SetScale(s) end
+end
 local watch = CreateFrame("Frame")
 local wait = 0
 watch:SetScript("OnUpdate", function(_, dt)
@@ -332,6 +369,7 @@ watch:SetScript("OnUpdate", function(_, dt)
     wait = 0.1
     for o, target in pairs(layers) do
         local open = target:IsVisible()
+        if open then fit(o, target) end
         if open and not o:IsShown() then
             local strata = target:GetFrameStrata()
             o:SetFrameStrata(ABOVE[strata] or strata)
