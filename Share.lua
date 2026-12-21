@@ -275,7 +275,9 @@ local function getNudge()
     if nudge then return nudge end
     local t = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
     t:SetSize(360, 92) -- with "Don't show these" in its foot
-    t:SetPoint("TOP", UIParent, "TOP", 0, -140)
+    -- it comes up where the other notes do, and drags and goes back the same way (Reminder.lua)
+    if ns.Reminder and ns.Reminder.Movable then ns.Reminder.Movable(t)
+    else t:SetPoint("TOP", UIParent, "TOP", 0, -140) end
     t:SetFrameStrata("MEDIUM")
     t:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
     t:SetBackdropColor(0.06, 0.05, 0.04, 0.92)

@@ -376,7 +376,8 @@ end
 -- Only for an NPC Chronicle has world lines for, on an English client (the only one their words are matched on), with
 -- "NPCs talking in the world" on and a voice pack installed. Added the way the game lets addons add to its menus (run
 -- through secureexecuterange, as the quest log's Hint); the game can't take an addition back, so it goes in once, at
--- login, and looks each time the menu opens whether it has anything to show (thanks Hedge)
+-- login, and looks each time the menu opens whether it has anything to show (thanks Hedge). Never with a controller
+-- (Core.lua's ns.PadMenus): there /lore mute does it
 local MENUS = { MENU_UNIT_TARGET = "target", MENU_UNIT_FOCUS = "focus", MENU_UNIT_PET = "pet" }
 
 function S.MenuName(unit)
@@ -401,6 +402,7 @@ table.insert(ns.onLogin, function()
     if not (Menu and Menu.ModifyMenu) then return end
     for tag, default in pairs(MENUS) do
         pcall(Menu.ModifyMenu, tag, function(_, root, context)
+            if ns.PadMenus and ns.PadMenus() then return end -- a controller: nothing of ours in the game's menus
             local unit = type(context) == "table" and context.unit or default
             local ok, name = pcall(S.MenuName, unit)
             if not (ok and name and root and root.CreateButton) then return end

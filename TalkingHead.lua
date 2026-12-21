@@ -682,7 +682,7 @@ end
 function T.UpdateMarks()
     if not f then return end
     local on = ns.settings.checkVoices and currentKey ~= nil
-    local mark = on and ns.db.checks and ns.db.checks[currentKey]
+    local mark = on and ns.CheckOf(currentKey) -- hers or his, whichever this line plays in (Core.lua)
     for _, btn in ipairs({ f.good, f.bad }) do
         btn:SetShown(on)
         local chosen = mark == btn.verdict

@@ -75,17 +75,24 @@ local function notePage(key)
     pageBody[key] = V.BodyOf("npc")
 end
 
+-- One recording by its exact key: the female narrator's (Core.lua's ns.herLines) where she has it and "Female
+-- narrator" is on, else the packs'. A line she hasn't read yet stays his.
+local function recording(k)
+    local hers = ns.settings.herNarrator and ns.herLines and ns.herLines[k]
+    return hers or ns.audio[k]
+end
+
 function V.Get(key)
     if not key or ns.settings.journalOnly then return nil end -- journal only: every line counts as unvoiced
     local body = speakerBody or pageBody[key]
-    if body and ns.audio[key .. ":" .. body] then return ns.audio[key .. ":" .. body] end
+    if body and recording(key .. ":" .. body) then return recording(key .. ":" .. body) end
     local sex = sexOfBody(body) or speakerSex or pageSex[key] or sexOf("npc")
     local other = (sex == 3 and ":w") or (sex == 2 and ":m") or nil
     if other then
-        local e = (ns.female and ns.audio[key .. ":f" .. other]) or ns.audio[key .. other]
+        local e = (ns.female and recording(key .. ":f" .. other)) or recording(key .. other)
         if e then return e end
     end
-    return (ns.female and ns.audio[key .. ":f"]) or ns.audio[key]
+    return (ns.female and recording(key .. ":f")) or recording(key)
 end
 
 function V.IsPlaying() return handle ~= nil end
@@ -174,8 +181,8 @@ function V.Subtitle(key)
         local q = ns.db.quests[tonumber(qid)]
         return q and q[kind]
     end
-    -- greetings and chatter: their words come with the voice pack
-    local e = ns.audio and ns.audio[key]
+    -- greetings and chatter: their words come with the voice pack (or with the female narrator's, for her lines)
+    local e = (ns.audio and ns.audio[key]) or (ns.herLines and ns.herLines[key])
     if e and type(e.x) == "string" then
         -- the words are as the voice was told to say them: names respelled for it ("Gold shire") read as written
         local x = e.x
@@ -629,6 +636,8 @@ end
 -- Play after whatever is talking now (or right away if nothing is).
 -- seconds since the current line started (DialogueUI: a "stop" right after a page change is the page change itself)
 function V.PlayingFor() return handle and (GetTime() - startedTime) or nil end
+-- when the line playing now began (a book turns its page as that line's words end: Books.lua)
+function V.StartedAt() return handle and startedTime or nil end
 
 -- is this line already waiting its turn?
 function V.Waiting(key)
@@ -731,6 +740,35 @@ function V.PlayFirst(keys, by, drop)
     history = {}
     owner = by
     return playNow(first, rest)
+end
+
+-- The line waiting first in line (nil: none).
+function V.NextWaiting() return queue and queue[1] or nil end
+
+-- Let the waiting lines go that drop(key) says (a book's pages in a version that isn't the one on screen).
+function V.Drop(drop)
+    for i = #(queue or {}), 1, -1 do
+        if drop(queue[i]) then ownedBy[queue[i]] = nil; table.remove(queue, i) end
+    end
+    if paused then
+        for i = #paused.keys, 2, -1 do if drop(paused.keys[i]) then table.remove(paused.keys, i) end end
+    end
+    queueChanged()
+end
+
+-- These lines next: after the one playing, before whatever else waits (a book's pages in the version its window
+-- shows); drop(key) true: a waiting line let go. Nothing playing: they play now.
+function V.PlayNext(keys, drop)
+    if not handle then return V.PlayFirst(keys, nil, drop) end
+    if drop then V.Drop(drop) end
+    local order, mine = {}, {}
+    for _, k in ipairs(keys) do
+        if V.Get(k) and not mine[k] and k ~= playingKey then mine[k] = true; order[#order + 1] = k end
+    end
+    for _, k in ipairs(queue or {}) do if not mine[k] then order[#order + 1] = k end end
+    queue = #order > 0 and order or nil
+    queueChanged()
+    return true
 end
 
 function V.PlayingKey() return handle and playingKey or nil end
@@ -903,6 +941,7 @@ function onGreeting(npcID, key, text, female, clicked)
     if text then V.SetText(key, text) end
     -- the cooldown starts once the greeting really plays or waits in line, not when it only tried
     if not now then
+        answers[key] = clicked or nil -- an answer playing isn't cut by the quest you open next (onQuestPage)
         if V.Play(key) then ns.char.greeted[key] = time() end
         return
     end
@@ -934,12 +973,14 @@ local function otherSpeakerKey(questID, kind, key)
     if not (guid and shown) or (canaccessvalue and not canaccessvalue(shown)) or shown == entry.w then return key end
     local unitType, _, _, _, _, id = strsplit("-", guid)
     local npcID = tonumber(id)
+    -- a recording of this very NPC plays whoever they are: Shara Blazen, who takes Strahnbrad Mystery from the Horde,
+    -- isn't among the people the journal knows, so Kundric Zanden's take played for her (Donkeyman, 2026-12-18)
+    local alt = unitType == "Creature" and npcID and ("%s:n%d"):format(key, npcID)
+    if alt and V.Get(alt) then return alt end
     local people = ns.Lore and ns.Lore.people
     local known = false
     for _, n in ipairs(people or {}) do if n == shown then known = true; break end end
     if unitType ~= "Creature" or not npcID or not known then return key end -- a renamed NPC, an object, a player
-    local alt = ("%s:n%d"):format(key, npcID)
-    if V.Get(alt) then return alt end
     ns.db.otherGivers = ns.db.otherGivers or {}
     local o = ns.db.otherGivers[questID] or {}
     o[kind] = { name = shown, npcID = npcID, sex = UnitSex("npc") }
@@ -1008,9 +1049,12 @@ function onQuestPage(questID, kind, text, female)
             local heard = ns.char.heard
             -- a welcome you've been listening to for a while and then clicked past (thanks tranced93) stops for the
             -- quest, also when the quest page itself stays quiet (already heard). A quest that opens right after the
-            -- welcome began (an auto-accept addon, a quick click) lets it finish first, then plays: in the background
-            local cutWelcome = handle and playingKey ~= key and isGreeting(playingKey) and GetTime() - startedTime >= 2
-            and ns.settings.questEndsGreeting ~= false
+            -- welcome began (an auto-accept addon, a quick click) lets it finish first, then plays: in the background.
+            -- A page you clicked to (an answer: Mordent Evenshade's long talks about Shen'dralas) is never cut: you asked
+            -- for it, and the quest waits like any other page (the user, 2026-12-12: "when i talk and grab quests it
+            -- overrides the other quest talking")
+            local cutWelcome = handle and playingKey ~= key and isGreeting(playingKey) and not answers[playingKey]
+            and GetTime() - startedTime >= 2 and ns.settings.questEndsGreeting ~= false
             if handle and playingKey == key then
                 -- the same page event fired twice: keep talking, don't restart
             elseif ns.settings.skipHeard and heard[key] then

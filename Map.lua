@@ -895,6 +895,8 @@ end
 table.insert(ns.onLogin, function()
     if not (Menu and Menu.ModifyMenu) then return end
     pcall(Menu.ModifyMenu, "MENU_WORLD_MAP_TRACKING", function(_, root)
+        -- a controller: nothing of ours in the game's menus (Core.lua's ns.PadMenus); all four are in Chronicle's options
+        if ns.PadMenus and ns.PadMenus() then return end
         if not (root and root.CreateCheckbox) then return end
         local function toggle(key, default)
             return function() if ns.settings[key] == nil then return default end return ns.settings[key] and true or false end,

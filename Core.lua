@@ -68,6 +68,12 @@ local function padUI()
     end)
     return ok and on == true
 end
+-- With a controller, nothing of ours goes into the game's own menus (the portrait's Mute voice, the map filter's
+-- Chronicle entries, the quest log's Hint). Gamepad mode takes a menu over as it opens, an entry an addon made in it
+-- taints that, and the game blocks it: "Interface action failed because of an AddOn", and the D-pad and face buttons
+-- do nothing in the menu (thanks Mixilplixim). The game runs each addition through secureexecuterange, so one that adds
+-- nothing leaves the menu as it was. Asked each time a menu opens, so a controller turned on later counts too.
+function ns.PadMenus() return (ns.PadOn and ns.PadOn()) or padUI() end
 -- the restriction the game's list checks (InCombatLockdown on a client without it)
 local function navLocked()
     local R, E = C_RestrictedActions, Enum and Enum.AddOnRestrictionType
@@ -141,6 +147,8 @@ _G.Chronicle_OnAddonCompartmentLeave = function() GameTooltip:Hide() end
 local DEFAULTS = {
     journalOnly = false, -- no voices at all, just the journal (works without the voice packs)
     voice = true,        -- play recorded voiceover when a quest dialog opens
+    herNarrator = true,  -- the female narrator reads the narrator's lines, once her download is installed (installing
+                         -- it is the choice; untick under Options for him again)
     bgVoices = true,     -- while Chronicle talks, the game's Sound in Background is on (alt-tab keeps the line going)
     duck = true,         -- music and ambience go down while Chronicle talks (thanks Alche)
     questHints = false,
@@ -261,34 +269,46 @@ end
 -- HD packs (ForeverChronicle_KalimdorHD ...): the same lines at full quality, installed beside the normal packs. An
 -- HD pack's file is played wherever it has one, whichever pack loaded first; a line it hasn't stays the normal
 -- pack's (the user, 2026-11-10: "i want them to be able to download the full quality").
-ns.audio, ns.packs = {}, {}
+-- The female narrator (ForeverChronicle_FemaleNarrator, an optional download beside the packs; Sahar asked for her,
+-- the user, 2026-12-10: "maybe we should start on the female narrator"): the narrator's lines read by a woman. Her
+-- lines are kept apart in ns.herLines, never over his: Voice.lua plays hers where she has one while "Female narrator"
+-- is on (Options), and his everywhere else, so the choice can change at any time. An HD pack of hers works as his do.
+ns.HER_PACK = "ForeverChronicle_FemaleNarrator"
+ns.audio, ns.packs, ns.herLines = {}, {}, {}
 local function registerPack(folder, lines)
     if type(folder) ~= "string" or type(lines) ~= "table" then return end
     local n = 0
     local hd = folder:sub(-2) == "HD"
+    local her = folder == ns.HER_PACK or folder == ns.HER_PACK .. "HD"
     -- each line stays the pack's own small table { file, seconds, who, words }; e.f, e.d, e.w, e.x and e.p read
     -- it through one shared lookup per pack (a copy per line cost about 9 MB for 31,000 lines)
     local FIELDS = { f = 1, d = 2, w = 3, x = 4, s = 5 } -- s: who speaks when, in a line with more than one voice
     local view = { __index = function(t, k)
-        if k == "p" then return folder elseif k == "hd" then return hd end
+        if k == "p" then return folder elseif k == "hd" then return hd elseif k == "her" then return her end
         local i = FIELDS[k] return i and rawget(t, i)
     end }
+    local into = her and ns.herLines or ns.audio
     for key, e in pairs(lines) do
         if type(e) == "table" and type(e[1]) == "string" then
-            local had = ns.audio[key]
+            local had = into[key]
             if hd or not (had and had.hd) then
-                ns.audio[key] = setmetatable(e, view)
+                into[key] = setmetatable(e, view)
                 n = n + 1
             end
         end
     end
-    ns.packs[#ns.packs + 1] = { folder = folder, lines = n, hd = hd }
+    ns.packs[#ns.packs + 1] = { folder = folder, lines = n, hd = hd, her = her }
 end
+-- the female narrator's download is installed (her option shows only then)
+function ns.HasHer() return next(ns.herLines) ~= nil end
 
 -- The voice packs register through LibStub: LibStub("Chronicle-1.0"):RegisterPack(folder, lines)
 local api = LibStub:NewLibrary("Chronicle-1.0", 1)
 if api then
     function api:RegisterPack(folder, lines) registerPack(folder, lines) end
+    -- the female narrator's pack registers only where this is set: a Chronicle from before her would put her lines
+    -- over his, with no way back to him
+    api.femaleNarrator = true
     -- the story texts in the player's language (ForeverChronicle_esES ...; Locale.lua)
     function api:RegisterLanguage(locale, texts) return ns.ApplyLanguage(locale, texts) end
 end
@@ -689,22 +709,40 @@ end
 -- ns.db.checks[key] = "good" or "bad" for every line someone has listened to on purpose (account-wide).
 -- Bad lines also go into ns.db.reports, which /lore share sends in.
 -- reason: one of the Bad button's fixed choices (voice, high, low, mood, word, text), or nil with a note of your own
-function ns.Report(key, note, reason)
+-- A line that plays in the female narrator's voice is marked and reported apart from his (her marks in
+-- ns.db.checksHer, her reports with her = true): one recording can be fine and the other wrong.
+function ns.Report(key, note, reason, her)
     ns.db.reports = ns.db.reports or {}
-    table.insert(ns.db.reports, { key = key, note = (note and note ~= "") and note or nil, reason = reason, t = time() })
+    table.insert(ns.db.reports, { key = key, note = (note and note ~= "") and note or nil, reason = reason,
+        her = her and true or nil, t = time() })
+end
+
+-- true while this line plays in her voice
+local function playsHers(key)
+    local e = key and ns.Voice and ns.Voice.Get and ns.Voice.Get(key)
+    return e and e.her and true or false
 end
 
 function ns.MarkLine(key, verdict, note, reason)
     if not key then return end
-    ns.db.checks = ns.db.checks or {}
-    ns.db.checks[key] = verdict
+    local her = playsHers(key)
+    local field = her and "checksHer" or "checks"
+    ns.db[field] = ns.db[field] or {}
+    ns.db[field][key] = verdict
     if verdict == "bad" then
-        ns.Report(key, note, reason)
-    elseif ns.db.reports then -- marked good after all: drop the earlier report
+        ns.Report(key, note, reason, her)
+    elseif ns.db.reports then -- marked good after all: drop the earlier report (of the same voice)
         for i = #ns.db.reports, 1, -1 do
-            if ns.db.reports[i].key == key then table.remove(ns.db.reports, i) end
+            local r = ns.db.reports[i]
+            if r.key == key and (r.her and true or false) == her then table.remove(ns.db.reports, i) end
         end
     end
+end
+
+-- the Good/Bad mark of the recording this line plays in now (hers or his)
+function ns.CheckOf(key)
+    local t = key and ns.db[playsHers(key) and "checksHer" or "checks"]
+    return t and t[key]
 end
 
 -- How many of a zone's lines are checked: the voice files of a zone sit in a folder named after it.
