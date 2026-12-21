@@ -17,7 +17,7 @@ local GREYED = { -- off while "Journal only" is on
     fishingLines = true, rareLines = true, reactions = true, speaker = true, subtitles = true, bigSubtitles = true, skipHeard = true, stopOnClose = true,
     muteGameGreetings = true, ttsFallback = true, checkVoices = true, speakerPlayer = true, questEndsGreeting = true,
     campfire = true, bestiaryAuto = true, zoneIntroAuto = true, zoneRecapAuto = true, dungeonStoryAuto = true,
-    levelMilestonesAuto = true, flightStoryAuto = true, campfireAuto = true, waitForAccept = true,
+    levelMilestonesAuto = true, flightStoryAuto = true, campfireAuto = true, waitForAccept = true, herNarrator = true,
 }
 local ON_CHANGE = {
     minimap = function() ns.Minimap.Update() end,
@@ -218,6 +218,10 @@ local function build()
             local c = on and 1 or 0.5
             caption:SetTextColor(c, c, c)
         end
+    end
+    -- the female narrator: only with her download installed (Core.lua's ns.HasHer); Test plays her then
+    if ns.HasHer and ns.HasHer() then
+        box("herNarrator", L["Female narrator"], L["The narrator's lines are read by a woman: recaps, chapters, books, places and the rest. Untick for the male narrator."])
     end
     action(L["Test the voices"], L["Test"], L["Plays a short line from the narrator, so you can hear that the voices work and set the volume."],
         function() ns.Voice.Test() end)

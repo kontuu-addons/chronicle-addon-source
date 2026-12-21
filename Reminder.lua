@@ -166,32 +166,39 @@ local function recentRecaps(zone, max)
     return keys, titles
 end
 
-local function getToast()
-    if toast then toast.open = nil; toast.history:Hide(); return toast end
-    local t = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
-    t:SetSize(340, 74)
-    -- drag it anywhere; right-click puts it back at the top of the screen (thanks alche)
-    local function place()
-        local pos = ns.settings.reminderPos
-        t:ClearAllPoints()
-        if type(pos) == "table" and type(pos[1]) == "number" and type(pos[2]) == "number" then
-            t:SetPoint("TOP", UIParent, "BOTTOMLEFT", pos[1], pos[2])
-        else
-            t:SetPoint("TOP", UIParent, "TOP", 0, -140)
-        end
+-- A note comes up where the last one was dragged: drag it anywhere, right-click puts it back at the top of the screen
+-- (thanks alche). The share reminder (Share.lua) too: it always came up at the top, over Simpleton's dialogue, and
+-- "couldnt seem to move it". Each note takes the spot as it shows, as another note may have been moved since.
+local function place(t)
+    local pos = ns.settings.reminderPos
+    t:ClearAllPoints()
+    if type(pos) == "table" and type(pos[1]) == "number" and type(pos[2]) == "number" then
+        t:SetPoint("TOP", UIParent, "BOTTOMLEFT", pos[1], pos[2])
+    else
+        t:SetPoint("TOP", UIParent, "TOP", 0, -140)
     end
-    place()
+end
+function R.Movable(t)
+    place(t)
     t:SetMovable(true); t:SetClampedToScreen(true); t:EnableMouse(true); t:RegisterForDrag("LeftButton")
     t:SetScript("OnDragStart", t.StartMoving)
     t:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
         local x, top = self:GetCenter(), self:GetTop()
         ns.settings.reminderPos = { x, top }
-        place()
+        place(self)
     end)
-    t:SetScript("OnMouseUp", function(_, button)
-        if button == "RightButton" then ns.settings.reminderPos = nil; place() end
+    t:SetScript("OnMouseUp", function(self, button)
+        if button == "RightButton" then ns.settings.reminderPos = nil; place(self) end
     end)
+    t:HookScript("OnShow", place)
+end
+
+local function getToast()
+    if toast then toast.open = nil; toast.history:Hide(); return toast end
+    local t = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+    t:SetSize(340, 74)
+    R.Movable(t)
     t:SetFrameStrata("MEDIUM")
     t:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
     t:SetBackdropColor(0.06, 0.05, 0.04, 0.92)

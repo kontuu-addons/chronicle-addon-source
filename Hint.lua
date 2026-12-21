@@ -107,6 +107,7 @@ function H.Hook()
     if hooked or not ns.settings.questHints or not (Menu and Menu.ModifyMenu) then return end
     hooked = true
     pcall(Menu.ModifyMenu, "MENU_QUEST_MAP_LOG_TITLE", function(owner, root)
+        if ns.PadMenus and ns.PadMenus() then return end -- a controller: nothing of ours in the game's menus (Core.lua)
         local id = questOf(owner)
         if not H.Available(id) then return end
         root:CreateDivider()
