@@ -293,6 +293,8 @@ L["When you sit down by a camp fire, the zone's next tale plays by itself, after
 L["Did you know?"] = "Le saviez-vous ?"
 L["Larger subtitles"] = "Sous-titres plus grands"
 L["Bigger text for the subtitles, a little less of it at a time."] = "Texte plus grand pour les sous-titres, un peu moins à la fois."
+L["Light up the sentence being read"] = "Éclairer la phrase lue"
+L["While an NPC talks, the sentence being read is lit in the game's quest and talk window, so you can see where the voice is."] = "Pendant qu'un PNJ parle, la phrase en cours de lecture s'éclaire dans la fenêtre de quête ou de dialogue du jeu : vous voyez où en est la voix."
 L["Tips in the journal"] = "Astuces dans le journal"
 L["A short tip about what Chronicle can do, under a chapter in the journal."] = "Une courte astuce sur ce que Chronicle sait faire, sous un chapitre du journal."
 
@@ -617,6 +619,8 @@ L["Some enemies come as both men and women, like Defias and Twilight Thugs. When
 L["Languages you don't know"] = "Langues que vous ne connaissez pas"
 L["NPCs who speak a language your character doesn't know, like the Scarlet Crusade to the Horde or Blackrock orcs to the Alliance, stay silent. Tick to hear them say the scrambled words the game shows."] = "Les PNJ qui parlent une langue que votre personnage ne connaît pas, comme la Croisade écarlate pour la Horde ou les orcs Rochenoire pour l'Alliance, restent silencieux. Cochez pour les entendre dire les mots brouillés que le jeu affiche."
 L["Reset to defaults"] = "Rétablir les défauts"
+L["Own settings for this character"] = "Réglages propres à ce personnage"
+L["The options on this page, and where Chronicle's windows and buttons sit, are the same for all your characters. Tick this and this character has its own: they start as they are now, and changes here no longer touch the others. Untick to use the shared ones again."] = "Les options de cette page et la place des fenêtres et boutons de Chronicle sont les mêmes pour tous vos personnages. Cochez pour que ce personnage ait les siennes : elles partent de leur état actuel, et les changements faits ici ne touchent plus les autres. Décochez pour reprendre les options communes."
 L["Put every Chronicle option back to its default? Your journal, the lines you've heard and where your windows sit are kept."] = "Remettre toutes les options de Chronicle par défaut ? Votre journal, les répliques entendues et la position de vos fenêtres sont conservés."
 L["options are back to their defaults."] = "les options sont revenues à leurs valeurs par défaut."
 L["Places"] = "Lieux"

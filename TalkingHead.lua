@@ -12,6 +12,8 @@ local lingerToken = 0 -- a newer show or hide cancels a pending "hide after the 
 local pages, page -- subtitle pages of the current line: { text, at = share of the line where the page starts }
 local turns, turn -- who speaks when, in a line read by more than one voice: { {from = seconds, name}, ... }; the one now
 local setHead -- (below) the name, the title beside it and the portrait of who is speaking
+local speaker -- who says the current line (the first of them, when there are more)
+local draw -- (below) the window's look, head and words for the current line
 
 local SUB_LINES = 4 -- the words have room for this many lines (more or fewer once the player sizes the window with
 -- its grip); longer text goes in pages of that size
@@ -532,6 +534,8 @@ local function create()
             self.window:SetShown(not (self.cine or self.compact or faded))
         end
         if current and startedAt then
+            -- the game's own window with this page closed (or opened): the words come back (or go)
+            if ns.Voice.OnScreen(currentKey) ~= self.onScreen then draw() end
             local done = math.min(1, (GetTime() - startedAt) / math.max(current.d or 1, 0.1))
             self.progress:SetValue(done)
             if pages and pages[page + 1] and done >= pages[page + 1].at then
@@ -741,7 +745,9 @@ function setHead(who, key, compact)
         f.icon:SetTexture("Interface\\Icons\\INV_Misc_Book_09"); f.icon:Show()
         -- recaps and chapters tell the story; quest text from a poster or an item, books and plaques are read out
         local k = key or ""
-        local zone = k:match("^zone:(.+)") or k:match("^area:([^:]+):") or k:match("^dng:(.+)") or k:match("^epi:([^|]+)") or k:match("^dend:([^:|]+)")
+        local ending = k:match("^dend:([^|]+)") -- a dungeon's, or a wing's: the dungeon it is in
+        local zone = k:match("^zone:(.+)") or k:match("^area:([^:]+):") or k:match("^dng:(.+)") or k:match("^epi:([^|]+)")
+            or ending and ns.dungeonOf(ending) or nil
         local tale = k:match("^tale:([^:]+)")
         local legendId, legend = k:match("^legend:(.+)"), nil
         for _, e in ipairs(legendId and ns.Lore and ns.Lore.legends or {}) do
@@ -783,18 +789,42 @@ function setHead(who, key, compact)
     end
 end
 
+-- The window for the current line: its look, the head and the words, a page at a time in step with the voice. The words
+-- stay out where they can be read already: in the bubble over the speaker's head, or in the game's own quest or talk
+-- window with this page in it. That is the slim window; once the game's window closes the words come back, at the page
+-- the voice has reached (OnUpdate).
+function draw()
+    local key = currentKey
+    f.onScreen = ns.Voice.OnScreen(key)
+    local text = ns.settings.subtitles and not f.onScreen and ns.Voice.Subtitle(key) or nil
+    if ns.Speech and ns.Speech.Bubbled(key) then text = nil end -- the bubble over their head has the words
+    local compact = not (text and text ~= "")
+    f.applySize() -- the subtitle size changes only here: the pages are cut for it
+    applyStyle(compact)
+    setHead(turns and turns[turn].name or speaker, key, compact)
+    f.aboutText = about(key)
+    f.about:SetText(f.aboutText)
+    if not compact then
+        f.subtitle = text
+        pages, page = layoutPages(text), 1
+        local done = (GetTime() - startedAt) / math.max(current.d or 1, 0.1)
+        while pages[page + 1] and done >= pages[page + 1].at do page = page + 1 end
+        f.showPage()
+        f.sub:Show()
+    else
+        pages, f.subtitle = nil, nil
+        f.sub:SetText("")
+        f.sub:Hide()
+    end
+end
+
 function T.Show(entry, key)
     if not f then create() end
     lingerToken = lingerToken + 1
     current, startedAt, currentKey = entry, GetTime(), key
     f.duration = entry.d -- shown as 0:31 / 0:31 once the line has ended
     f.updateControls()
-    local subtitle = ns.settings.subtitles and ns.Voice.Subtitle(key) or nil
-    if ns.Speech and ns.Speech.Bubbled(key) then subtitle = nil end -- the bubble over their head has the words
-    local compact = not (subtitle and subtitle ~= "")
-    f.applySize() -- the subtitle size changes only here, with a new line: its pages are cut for it
-    applyStyle(compact)
-    local who = (entry.w and entry.w ~= "") and entry.w or "Narrator"  -- the voice data names these two in English
+    speaker = (entry.w and entry.w ~= "") and entry.w or "Narrator"  -- the voice data names these two in English
     -- who speaks when, in a line read by more than one voice (the pack's "0.0,4.64,Narrator|4.99,16.83,Wizbang
     -- Cranktoggle|..."): the head starts with the first of them
     turns, turn = nil, 1
@@ -803,23 +833,9 @@ function T.Show(entry, key)
         for from, name in entry.s:gmatch("([%d%.]+),[%d%.]+,([^|]+)") do
             list[#list + 1] = { from = tonumber(from), name = name }
         end
-        if #list > 1 then turns, who = list, list[1].name end
+        if #list > 1 then turns = list end
     end
-    setHead(who, key, compact)
-    f.aboutText = about(key)
-    f.about:SetText(f.aboutText)
-    -- subtitles: long text is shown a page at a time, in step with the voice
-    local text = subtitle
-    if not compact then
-        f.subtitle = text
-        pages, page = layoutPages(text), 1
-        f.showPage()
-        f.sub:Show()
-    else
-        pages, f.subtitle = nil, nil
-        f.sub:SetText("")
-        f.sub:Hide()
-    end
+    draw()
     f.progress:SetValue(0)
     T.UpdateMarks()
     f.dimButtons()

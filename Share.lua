@@ -74,6 +74,16 @@ local function rewritten(id, q)
     return out
 end
 
+-- A quest with a page that still waits for a voice. A page without a single word ("...") never gets one: counted, its
+-- quest would come along in every share for good.
+local function waiting(id, q)
+    for _, kind in ipairs({ "detail", "progress", "complete" }) do
+        local text = q[kind]
+        if type(text) == "string" and text:find("%w") and not ns.Voice.Get("q" .. id .. ":" .. kind) then return true end
+    end
+    return false
+end
+
 function S.Build(opts)
     opts = opts or {}
     local n, budget = 0, opts.maxBytes or math.huge
@@ -92,9 +102,7 @@ function S.Build(opts)
         if ns.Speech and ns.Speech.LetGoVoiced then ns.Speech.LetGoVoiced() end
         if ns.Areas and ns.Areas.LetGoVoiced then ns.Areas.LetGoVoiced() end
         for id, q in pairs(ns.db.quests) do
-            local missing = (q.detail and not ns.Voice.Get("q" .. id .. ":detail"))
-                or (q.progress and not ns.Voice.Get("q" .. id .. ":progress"))
-                or (q.complete and not ns.Voice.Get("q" .. id .. ":complete"))
+            local missing = waiting(id, q)
             local changed = not opts.sync and not q.fromParty and rewritten(id, q)
             -- an original quest is voiced from the database: only sent when Blizzard has rewritten it
             if (missing and ns.IsNew(id)) or changed then
@@ -260,12 +268,8 @@ function S.Unvoiced()
     if not ns.english then return 0 end
     local n = 0
     for id, q in pairs(ns.db.quests) do
-        -- the same pages Build sends (detail, progress and complete), or the reminder counts something else
-        if not q.fromParty and ns.IsNew(id) and ((q.detail and not ns.Voice.Get("q" .. id .. ":detail"))
-            or (q.progress and not ns.Voice.Get("q" .. id .. ":progress"))
-            or (q.complete and not ns.Voice.Get("q" .. id .. ":complete"))) then
-            n = n + 1
-        end
+        -- the same pages Build sends, or the reminder counts something else
+        if not q.fromParty and ns.IsNew(id) and waiting(id, q) then n = n + 1 end
     end
     return n
 end

@@ -194,8 +194,7 @@ end
 
 -- the bosses of a wing ("Dire Maul: West": those of the West), or of a whole dungeon that has no wings, by their ids
 local function wingBosses(wing)
-    local dungeon, part = wing:match("^(.-): (.+)$")
-    dungeon = dungeon or wing
+    local dungeon, part = ns.dungeonOf(wing)
     local out = {}
     for id, b in pairs((ns.Lore and ns.Lore.bosses) or {}) do
         if b.d == dungeon and (part == nil or b.w == part) then out[#out + 1] = id end
@@ -209,7 +208,8 @@ end
 local function takeFinished(wing)
     ns.char.bosses = ns.char.bosses or {}
     for _, id in ipairs(wingBosses(wing)) do
-        if ns.char.bosses[id] == nil then ns.char.bosses[id] = 0 end
+        -- (x: a hidden one comes after the last, and only who really beat it knows of it)
+        if ns.char.bosses[id] == nil and not ns.Lore.bosses[id].x then ns.char.bosses[id] = 0 end
     end
 end
 
@@ -223,8 +223,8 @@ local function finishedByStats()
     if not all then return end
     local ends, counted, winged = (ns.Lore.dungeonEnd or {}), {}, {}
     for name in pairs(ends) do
-        local d = name:match("^(.-): ")
-        if d then winged[d] = true end
+        local d, part = ns.dungeonOf(name)
+        if part then winged[d] = true end
     end
     for _, b in pairs(all) do
         if b.s and b.d then counted[b.d] = (counted[b.d] or 0) + 1 end
@@ -251,7 +251,7 @@ local function onEncounterEnd(id, boss, success)
     local inInstance = IsInInstance()
     if not inInstance then return end
     local b, main = bossOf(id)
-    local dungeon = b and b.d or ns.zoneEN(ns.clean(GetRealZoneText()))
+    local dungeon = b and b.d or ns.placeEN()
     if not dungeon then return end
     boss = b and b.n or boss
     -- the last boss a group killed in each dungeon, kept for /lore share: how we learn new dungeons' final bosses
@@ -279,7 +279,7 @@ local function onEncounterEnd(id, boss, success)
             local keys = {}
             if lore and ns.Voice.Get(lore) then keys[1] = lore end
             keys[#keys + 1] = "dend:" .. name .. "|" .. last
-            local title = (L["%s: the end"]):format((name:gsub("^([^:]+)", function(d) return ns.zoneLocal(d) end)))
+            local title = (L["%s: the end"]):format(ns.dungeonLocal(name))
             ns.Reminder.ShowStory(title, text, keys, page, nil, "dungeonStory")
         else
             ns.Reminder.ShowStory(boss, b.t, { lore }, page, nil, "dungeonStory")

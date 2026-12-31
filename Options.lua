@@ -15,6 +15,7 @@ local function volCvar() local _, ch = ns.Voice.Channel() return ch.vol end
 local GREYED = { -- off while "Journal only" is on
     voice = true, recapAfterTurnIn = true, greetings = true, books = true, worldSpeech = true, tongues = true, ghostQuips = true,
     fishingLines = true, rareLines = true, reactions = true, speaker = true, subtitles = true, bigSubtitles = true, skipHeard = true, stopOnClose = true,
+    followText = true,
     muteGameGreetings = true, ttsFallback = true, checkVoices = true, speakerPlayer = true, questEndsGreeting = true,
     campfire = true, bestiaryAuto = true, zoneIntroAuto = true, zoneRecapAuto = true, dungeonStoryAuto = true,
     levelMilestonesAuto = true, flightStoryAuto = true, campfireAuto = true, waitForAccept = true, herNarrator = true,
@@ -42,7 +43,7 @@ local MORE = {
     ghostQuips = true,
     reactions = true,
     fishingLines = true, rareLines = true, bestiary = true, bestiaryAuto = true,
-    lockSpeaker = true, bigSubtitles = true, skipHeard = true, stopOnClose = true, muteGameGreetings = true,
+    lockSpeaker = true, bigSubtitles = true, followText = true, skipHeard = true, stopOnClose = true, muteGameGreetings = true,
     ttsFallback = true, speakerStays = true,
     chroniclePause = true, zoneRecap = true, dungeonStory = true, logStory = true, tips = true, levelMilestones = true,
     flightStory = true, zoneIntroAuto = true, zoneRecapAuto = true, dungeonStoryAuto = true, levelMilestonesAuto = true,
@@ -51,6 +52,24 @@ local MORE = {
     questHints = true, questMarkers = true, minimapFree = true,
     shareNudge = true,
 }
+
+-- Every option may have changed at once (back to the defaults, or another set of settings): what depends on them
+-- follows. skip: an option whose follow-up isn't wanted
+local function followAll(skip)
+    for key, fn in pairs(ON_CHANGE) do if key ~= skip then pcall(fn) end end
+    if ns.Voice.UpdateQuestButton then ns.Voice.UpdateQuestButton() end
+    if ns.TalkingHead and ns.TalkingHead.Restyle then ns.TalkingHead.Restyle() end
+    if ns.Journal and ns.Journal.SetScale then ns.Journal.SetScale(ns.settings.journalScale or 1) end
+    if O.Refresh then O.Refresh() end
+end
+
+-- This character's own settings, or the ones all your characters share (Core.lua's ns.OwnSettings)
+function O.SetOwn(on)
+    if ns.Voice.ReleaseDuck then ns.Voice.ReleaseDuck(true) end -- the music back where these settings had it, first
+    local quiet = ns.settings.journalOnly
+    ns.OwnSettings(on)
+    followAll(ns.settings.journalOnly == quiet and "journalOnly" or nil) -- (it says in chat that the voices are on or off)
+end
 
 local function build()
     local page = CreateFrame("Frame")
@@ -227,6 +246,8 @@ local function build()
         function() ns.Voice.Test() end)
     box("duck", L["Lower music while talking"], L["While Chronicle is talking, music and ambient sounds go down to a third, and come back up when it's done."],
         nil, function(v) ns.settings.duck = v; if not v and ns.Voice.ReleaseDuck then ns.Voice.ReleaseDuck(true) end end)
+    box("ownSettings", L["Own settings for this character"], L["The options on this page, and where Chronicle's windows and buttons sit, are the same for all your characters. Tick this and this character has its own: they start as they are now, and changes here no longer touch the others. Untick to use the shared ones again."],
+        function() return ns.char.ownSettings and true or false end, O.SetOwn)
     box("bgVoices", L["Keep talking when alt-tabbed"], L["While Chronicle is talking, the game's Sound in Background is switched on, so the line goes on when you alt-tab, and switched back off when it's done. Other game sounds are heard in the background during that time too."],
         nil, function(v) ns.settings.bgVoices = v; if not v and ns.Voice.ReleaseBackground then ns.Voice.ReleaseBackground() end end)
 
@@ -322,6 +343,7 @@ local function build()
     end
     box("subtitles", L["Subtitles"], L["Show the text of what is being said under the speaker's name."])
     box("bigSubtitles", L["Larger subtitles"], L["Bigger text for the subtitles, a little less of it at a time."])
+    box("followText", L["Light up the sentence being read"], L["While an NPC talks, the sentence being read is lit in the game's quest and talk window, so you can see where the voice is."])
     box("skipHeard", L["Don't repeat lines I've heard"], L["Lines this character has already heard are not played again automatically (like reopening an unfinished quest). The Listen buttons always replay."])
     box("stopOnClose", L["Stop when the window closes"], L["Off: the NPC finishes talking even if you (or an auto-accept addon) close the window."])
     box("muteGameGreetings", L["Mute the game's greetings"], L["Silences the game's short \"Greetings\" and \"Farewell\" voice clips so they don't talk over Chronicle's voices. Turn off to hear them again."])
@@ -524,10 +546,7 @@ function O.ResetDefaults()
         if not (k == "journalOnly" and keepJournalOnly) then ns.settings[k] = v end
     end
     ns.settings.channel, ns.settings.speakerStyle, ns.settings.questTabs = nil, nil, nil
-    for _, fn in pairs(ON_CHANGE) do pcall(fn) end
-    if ns.Voice.UpdateQuestButton then ns.Voice.UpdateQuestButton() end
-    if ns.TalkingHead and ns.TalkingHead.Restyle then ns.TalkingHead.Restyle() end
-    if O.Refresh then O.Refresh() end
+    followAll()
     ns.pr(L["options are back to their defaults."])
 end
 

@@ -35,14 +35,18 @@ function S.Key(speaker, text)
     return find(speech[speaker]) or find(speech["*pet"])
 end
 
+-- a line Chronicle never voices: the game speaks it with a voice of its own ("Who dares interfere with the Sons of
+-- Arugal?"), or it was left out. Lore.lua knows it as "quiet:", so it stays silent and isn't kept for sharing
+local function quiet(key) return key:sub(1, 6) == "quiet:" end
+
 -- what a release has voiced by now is let go: /lore share sends only what still waits, not the same lines every time,
--- and the limit below counts only the speakers still waiting (thanks WildflowerWonder)
+-- and the limit below counts only the speakers still waiting (thanks WildflowerWonder). So is what never gets a voice
 function S.LetGoVoiced()
     for speaker, r in pairs(ns.db.speech or {}) do
         local left = {}
         for _, t in ipairs(type(r) == "table" and r.texts or {}) do
             local key = S.Key(speaker, t)
-            if not (key and ns.Voice.Get(key)) then left[#left + 1] = t end
+            if not (key and (quiet(key) or ns.Voice.Get(key))) then left[#left + 1] = t end
         end
         if #left == 0 then ns.db.speech[speaker] = nil else r.texts = left end
     end
@@ -217,6 +221,14 @@ function S.UnmuteAll() ns.db.muted = nil end
 
 function S.LastSpeaker() return lastSpeaker end
 
+-- an NPC with a world line of ours to mute, not only lines the game voices itself (Ahab Wheathoof's)
+local function talks(name)
+    for _, item in ipairs(ns.Lore and ns.Lore.speech and ns.Lore.speech[name] or {}) do
+        if not quiet(item[1]) then return true end
+    end
+    return false
+end
+
 local function mutedNote(name)
     ns.pr((L["%s muted: what they say in the world stays silent. Right-click their portrait again or type /lore unmute to hear them."]):format(name))
 end
@@ -249,7 +261,7 @@ local function speakers()
         all[#all + 1] = ns.clean(target)
     end
     for name in pairs(ns.Lore and ns.Lore.speech or {}) do
-        if name ~= "*pet" then all[#all + 1] = name end
+        if name ~= "*pet" and talks(name) then all[#all + 1] = name end
     end
     return all
 end
@@ -389,7 +401,7 @@ function S.MenuName(unit)
     name = ns.clean(name)
     if SILENT[name] then return nil end -- never heard: nothing to mute
     local speech = ns.Lore and ns.Lore.speech or {}
-    if S.Muted(name) or speech[name] then return name end
+    if S.Muted(name) or talks(name) then return name end
     -- a warlock's imp: a name of its own, its lines found by their words
     if speech["*pet"] and UnitCreatureFamily then
         local ok, family = pcall(UnitCreatureFamily, unit)

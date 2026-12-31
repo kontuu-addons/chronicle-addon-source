@@ -505,7 +505,7 @@ end
 local ev -- created below; onZone waits for the end of a fight on it
 
 local function onZone()
-    local zone = GetRealZoneText and ns.zoneEN(ns.clean(GetRealZoneText()))
+    local zone = ns.placeEN() -- a dungeon or raid by its own name, whichever part of it we are in
     if not zone or zone == "" or not ns.char then return end
     if UnitOnTaxi("player") then return end -- flying over a zone isn't visiting it; landing checks again
     -- not in a fight, nor in one a paladin's bubble only paused: once it is calm. The zone is marked as seen only
