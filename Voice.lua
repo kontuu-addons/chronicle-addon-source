@@ -445,6 +445,8 @@ local function queueChanged()
     if ns.TalkingHead and ns.TalkingHead.UpdateQueue then pcall(ns.TalkingHead.UpdateQueue) end
 end
 
+V.GAP = 0.35 -- the moment between a line and the next one waiting
+
 local function start(entry, key)
     paused = nil -- something new is talking: the paused line is let go
     stopSound()
@@ -486,13 +488,22 @@ local function start(entry, key)
     end
     ns.db.playing = h -- a /reload keeps the sound going; the next login stops it
     showBar(entry, key)
-    timer = C_Timer.NewTimer((entry.d or 5) + 0.35, function()
+    local function over()
         markHeard() -- played to the end
         handle, timer = nil, nil
         ns.db.playing = nil
         if queue then playNext() end
         if not handle then changed() end -- the last line in the queue ended: close the speaker window
-    end)
+    end
+    local length = entry.d or 5
+    if ns.Books and ns.Books.StopsShort and ns.Books.StopsShort(key) then
+        -- a book's page that stops in the middle of a sentence: the next page goes straight on, when it is its turn
+        timer = C_Timer.NewTimer(length, function()
+            if ns.Books.RunsOn(key, V.NextWaiting()) then over() else timer = C_Timer.NewTimer(V.GAP, over) end
+        end)
+    else
+        timer = C_Timer.NewTimer(length + V.GAP, over)
+    end
     changed()
     return true
 end
@@ -881,7 +892,22 @@ for _, e in ipairs({ "GOSSIP_SHOW", "QUEST_GREETING", "QUEST_DETAIL", "QUEST_PRO
     pcall(openEv.RegisterEvent, openEv, e)
 end
 local pageTime -- when the last gossip or quest page opened (DialogueUI's stop that comes with a page is the page change)
-openEv:SetScript("OnEvent", function() talking = true; pageTime = GetTime() end)
+-- The voiced page in the game's own quest or talk window, and when it came. While it is on screen the speaker window
+-- leaves its words out (TalkingHead.lua): the same words stood there twice, side by side (a comment on CurseForge)
+local shownPage, shownAt
+local function pageShown(key) shownPage, shownAt = key, GetTime() end
+---@param key string?
+---@return boolean
+function V.OnScreen(key)
+    if not key or key ~= shownPage then return false end
+    return (QuestFrame and QuestFrame:IsVisible()) or (GossipFrame and GossipFrame:IsVisible()) or false
+end
+openEv:SetScript("OnEvent", function()
+    talking = true; pageTime = GetTime()
+    -- another page: the one before is off the screen, its line may still be playing (this page's own key comes with the
+    -- same event, before or after this)
+    if shownAt ~= pageTime then shownPage = nil end
+end)
 function V.PageTime() return pageTime end
 closeEv:SetScript("OnEvent", function()
     talking = false
@@ -907,6 +933,7 @@ function V.OnGreeting(...)
 end
 
 function onGreeting(npcID, key, text, female, clicked)
+    pageShown(key)
     if key then notePage(key) end
     local entry = key and V.Get(key)
     if ns.settings.debug then
@@ -1032,6 +1059,7 @@ end
 
 function onQuestPage(questID, kind, text, female)
     local key = versionKey(questID, kind, otherSpeakerKey(questID, kind, "q" .. questID .. ":" .. kind), text)
+    pageShown(key)
     if key then notePage(key) end
     local silenced = not key
     local entry = key and V.Get(key)

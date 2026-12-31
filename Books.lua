@@ -17,6 +17,17 @@ end
 local function pageOf(key) return type(key) == "string" and tonumber(key:match(":(%d+)$")) or nil end
 local function bookOf(key) return type(key) == "string" and key:match("^(.+):%d+$") or nil end
 
+-- A page that stops in the middle of a sentence, which goes on at the top of the next one (the data says which:
+-- lorekeeper.py runs_on). The voice goes straight on there: the moment between two lines sounded like the end of the
+-- sentence (thanks Damokles)
+function B.StopsShort(key)
+    local runs = ns.Lore and ns.Lore.bookRuns
+    return key ~= nil and runs ~= nil and runs[key] == true
+end
+function B.RunsOn(key, nextKey)
+    return B.StopsShort(key) and nextKey ~= nil and bookOf(nextKey) == bookOf(key) and pageOf(nextKey) == pageOf(key) + 1
+end
+
 local reading -- the book being read aloud: { title = title, keys = { [key] = true } }, for its window to follow
 
 -- Which voiced page is on screen: its opening, and how it ends where the data has it (a letter's signature: the same
@@ -184,7 +195,9 @@ follow = function()
     if at and at ~= turnTimerFor then
         turnTimerFor = at
         local entry = ns.Voice.Get(playing)
-        C_Timer.After(math.max(0, (entry and entry.d or 5) - (GetTime() - at)), function() pageEnded(playing, at) end)
+        -- a page whose sentence goes on with the next one turns that much sooner: the page still comes before its line
+        local sooner = B.RunsOn(playing, ns.Voice.NextWaiting()) and ns.Voice.GAP or 0
+        C_Timer.After(math.max(0, (entry and entry.d or 5) - sooner - (GetTime() - at)), function() pageEnded(playing, at) end)
     end
     if turning and GetTime() - turnedAt < 3 then return end -- a turn on its way
     if not windowShows(reading.title) then return end

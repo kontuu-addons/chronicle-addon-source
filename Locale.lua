@@ -27,6 +27,10 @@ local INSTANCES = {
     [289] = "Scholomance", [329] = "Stratholme", [409] = "Molten Core", [249] = "Onyxia's Lair", [469] = "Blackwing Lair",
     [309] = "Zul'Gurub", [509] = "Ruins of Ahn'Qiraj", [531] = "Ahn'Qiraj", [533] = "Naxxramas", [369] = "Deeprun Tram",
     [30] = "Alterac Valley", [489] = "Warsong Gulch", [529] = "Arathi Basin",
+    -- WoW: Forever's own
+    [2999] = "Ruins of Lordaeron", [3065] = "Hall of Thanes", [2959] = "City of Dalaran", [2998] = "Excavation Site: Wetlands",
+    [2970] = "The Drowned City", [3039] = "Krol'dok Stronghold", [2994] = "Alcaz Prison", [2974] = "Blackmaw Hold",
+    [3001] = "Shaper's Terrace", [2921] = "Naxxramas", [2981] = "Hyjal Summit", [3052] = "The Barrow Deeps",
 }
 
 local LOCALE = GetLocale and GetLocale() or "enUS"
@@ -63,6 +67,29 @@ local KNOWN = {}
 for _, t in ipairs({ ZONES, INSTANCES }) do for _, en in pairs(t) do KNOWN[en] = true end end
 function ns.zoneKnown(name)
     return KNOWN[name] == true
+end
+
+-- Where the player is, by the name the story data uses: in a dungeon or raid by the instance's own id, elsewhere the
+-- zone's English name. Inside, the zone's name won't do: the Stockade calls itself "Stormwind Stockade" and the Sunken
+-- Temple "The Temple of Atal'Hakkar", so their welcomes never came, and a raid's parts have names of their own ("The
+-- Rootspire" in Hyjal Summit).
+function ns.placeEN()
+    local id = IsInInstance and IsInInstance() and GetInstanceInfo and ns.clean((select(8, GetInstanceInfo())))
+    return id and INSTANCES[id] or GetRealZoneText and ns.zoneEN(ns.clean(GetRealZoneText())) or nil
+end
+
+-- A dungeon's name, and its wing when it has one: "Dire Maul: West" is Dire Maul's West, but "Excavation Site:
+-- Wetlands" is one dungeon's whole name.
+function ns.dungeonOf(name)
+    if KNOWN[name] then return name end
+    local dungeon, wing = name:match("^(.-): (.+)$")
+    return dungeon or name, wing
+end
+
+-- the same in the player's language, for display (the wings have no translation)
+function ns.dungeonLocal(name)
+    local dungeon, wing = ns.dungeonOf(name)
+    return ns.zoneLocal(dungeon) .. (wing and ": " .. wing or "")
 end
 
 -- the English name the story data uses, for a zone name the game gave us

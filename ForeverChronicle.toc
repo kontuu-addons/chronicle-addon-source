@@ -28,6 +28,7 @@ Data\Greetings.lua
 Core.lua
 Voice.lua
 TalkingHead.lua
+Follow.lua
 Capture.lua
 Books.lua
 Speech.lua

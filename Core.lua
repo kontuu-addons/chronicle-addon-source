@@ -214,6 +214,7 @@ local DEFAULTS = {
     worldSpeech = true,  -- NPCs speaking out loud in the world (speech bubbles, yells)
     tongues = false,     -- NPCs in a language your character doesn't know say the game's scrambled words (Kaesemuffin)
     subtitles = true,    -- show the text of what is being said in the talking head
+    followText = true,   -- light up the sentence being read in the game's own quest and talk window (Follow.lua)
     partySync = true,    -- swap unvoiced recordings with party members who also run Chronicle
     shareNudge = true,   -- after a turn-in, offer to share new quests that have no voice yet
 }
@@ -463,6 +464,36 @@ local function settingsOnce(db)
     end
 end
 
+-- The settings this character plays with (ns.settings): the ones all your characters share, or its own (the options'
+-- "Own settings for this character"; thanks TrustmeXD), kept in ChronicleCharDB. The marks of what an update changed
+-- once stand beside the settings they are about (ns.once), so each set gets every such change, and gets it once
+local MARKS = { "placeGlowOff", "campfireAutoOff", "flightStoryAutoOff", "notesApart", "editionDefaults",
+    "reactionsOffOnce", "localeDefaults" }
+local function useSettings()
+    local own = ns.char.ownSettings and type(ns.char.settings) == "table"
+    local home = own and ns.char or ns.db
+    applyDefaults(home.settings, DEFAULTS)
+    settingsOnce(home)
+    ns.settings, ns.once = home.settings, home
+end
+
+-- on: this character's own settings, the first time a copy of the shared ones (nothing changes yet); off: the shared
+-- ones again, its own kept for when they are turned on again
+function ns.OwnSettings(on)
+    local c, db = ns.char, ns.db
+    if on and type(c.settings) ~= "table" then
+        local function copy(t)
+            local new = {}
+            for k, v in pairs(t) do new[k] = type(v) == "table" and copy(v) or v end
+            return new
+        end
+        c.settings = copy(db.settings)
+        for _, mark in ipairs(MARKS) do c[mark] = db[mark] end
+    end
+    c.ownSettings = on and true or nil
+    useSettings()
+end
+
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("ADDON_LOADED")
 ev:RegisterEvent("PLAYER_LOGIN")
@@ -497,6 +528,7 @@ ev:SetScript("OnEvent", function(_, event, arg)
         local alias, mixed = {}, {}
         for _, q in pairs(db.quests) do
             local en = ns.zoneOfMap(q.map)
+            if not en and q.zone and ns.zoneEN(q.zone) ~= q.zone then en = ns.zoneEN(q.zone) end -- a dungeon's name
             if en and q.zone and not ns.zoneKnown(q.zone) then
                 if alias[q.zone] and alias[q.zone] ~= en then mixed[q.zone] = true end
                 alias[q.zone] = en
@@ -516,7 +548,8 @@ ev:SetScript("OnEvent", function(_, event, arg)
             end
         end
 
-        ns.db, ns.char, ns.settings = db, c, db.settings
+        ns.db, ns.char = db, c
+        useSettings()
         ns.LoadLanguage() -- the story texts in Spanish, French or German, on those clients
     elseif event == "PLAYER_LOGIN" then
         local name = ns.clean(UnitName("player"))
@@ -552,15 +585,15 @@ ev:SetScript("OnEvent", function(_, event, arg)
         -- and an update turned every voice off (thanks Lukey_Q)
         ns.journalEdition = (C_AddOns.GetAddOnMetadata(ADDON, "X-Edition") == "journal")
         local asJournal = ns.journalEdition and #ns.packs == 0
-        if asJournal and not ns.db.editionDefaults then
-            ns.db.editionDefaults = true
+        if asJournal and not ns.once.editionDefaults then
+            ns.once.editionDefaults = true
             ns.settings.journalOnly = true
             ns.ApplyGreetingMute()
-        elseif not asJournal and ns.db.editionDefaults then
+        elseif not asJournal and ns.once.editionDefaults then
             -- the full addon (or voice packs) after the Story Journal (both keep the same saved settings): the journal
             -- edition's "Journal only" would keep every voice off and every Play button grey. Voices back on, once
             -- (thanks Ziggo)
-            ns.db.editionDefaults = nil
+            ns.once.editionDefaults = nil
             if ns.settings.journalOnly then
                 ns.settings.journalOnly = false
                 ns.ApplyGreetingMute()
@@ -572,15 +605,15 @@ ev:SetScript("OnEvent", function(_, event, arg)
 
         -- your character's own lines after a turn-in were too much for most: off for everyone once, on for whoever
         -- turns them back on under Options
-        if not ns.db.reactionsOffOnce then
-            ns.db.reactionsOffOnce = true
+        if not ns.once.reactionsOffOnce then
+            ns.once.reactionsOffOnce = true
             ns.settings.reactions = false
         end
 
         -- the voices are English (the story texts come in some languages, Locale.lua): on other clients Chronicle
         -- starts as a journal only, once
-        if not ns.english and not ns.journalEdition and not ns.db.localeDefaults then
-            ns.db.localeDefaults = true
+        if not ns.english and not ns.journalEdition and not ns.once.localeDefaults then
+            ns.once.localeDefaults = true
             ns.settings.journalOnly = true
             ns.ApplyGreetingMute()
             ns.pr(L["the voices are in English, so they start turned off on your game language. The journal and the map work as usual. To hear the voices, untick \"Journal only\" under Options."])
@@ -682,7 +715,8 @@ end
 local KALIMDOR = { ["Ashenvale"] = 1, ["Azshara"] = 1, ["Darkshore"] = 1, ["Darnassus"] = 1, ["Desolace"] = 1,
     ["Durotar"] = 1, ["Dustwallow Marsh"] = 1, ["Felwood"] = 1, ["Feralas"] = 1, ["Moonglade"] = 1, ["Mulgore"] = 1,
     ["Orgrimmar"] = 1, ["Silithus"] = 1, ["Stonetalon Mountains"] = 1, ["Tanaris"] = 1, ["Teldrassil"] = 1,
-    ["The Barrens"] = 1, ["Thousand Needles"] = 1, ["Thunder Bluff"] = 1, ["Un'Goro Crater"] = 1, ["Winterspring"] = 1 }
+    ["The Barrens"] = 1, ["Thousand Needles"] = 1, ["Thunder Bluff"] = 1, ["Un'Goro Crater"] = 1, ["Winterspring"] = 1,
+    ["Mount Hyjal"] = 1, ["Hyjal Summit"] = 1, ["The Rootspire"] = 1, ["The Undergrove"] = 1, ["The Barrow Deeps"] = 1 }
 local PACK_TITLE = { ForeverChronicle_Kalimdor = L["Voices of Kalimdor"],
     ForeverChronicle_EasternKingdoms = L["Voices of the Eastern Kingdoms"], ForeverChronicle_Adventures = L["Books & Adventures"] }
 local hinted = {}

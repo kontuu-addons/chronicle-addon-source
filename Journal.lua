@@ -311,8 +311,9 @@ function J.BuildChapters(withLocked)
     if withLocked and ns.settings.showLeft and not ns.settings.hideUnfound then
         local zones = {}
         for _, ch in ipairs(out) do zones[ch.zone or ""] = true end
-        local here = GetRealZoneText and ns.zoneEN(GetRealZoneText())
+        local here, place = GetRealZoneText and ns.zoneEN(GetRealZoneText()), ns.placeEN()
         if here then zones[here] = true end
+        if place then zones[place] = true end -- a dungeon the game calls otherwise than its chapters do
         for _, ch in ipairs(undiscovered) do
             if zones[ch.zone or ""] then
                 local start = J.StillToDo(ch.arc.quests)[1]
@@ -1608,7 +1609,8 @@ end)
 -- Every dungeon and raid with a story: its introduction, its chapters (click: open the chapter), the bosses you have
 -- beaten with who they were, and how its story ends, once you have beaten its last boss (Endings.lua keeps when).
 local RAIDS = { ["Molten Core"] = true, ["Onyxia's Lair"] = true, ["Blackwing Lair"] = true, ["Zul'Gurub"] = true,
-    ["Ruins of Ahn'Qiraj"] = true, ["Ahn'Qiraj"] = true, ["Naxxramas"] = true }
+    ["Ruins of Ahn'Qiraj"] = true, ["Ahn'Qiraj"] = true, ["Naxxramas"] = true, ["Hyjal Summit"] = true,
+    ["The Barrow Deeps"] = true }
 
 -- the game's own level ranges for the original dungeons; new WoW: Forever ones take theirs from their quests
 local LEVELS = { ["Ragefire Chasm"] = { 13, 18 }, ["Wailing Caverns"] = { 17, 24 }, ["The Deadmines"] = { 17, 26 },
@@ -1634,7 +1636,8 @@ local ART = { ["Ragefire Chasm"] = 131862, ["Wailing Caverns"] = 131882, ["The D
     -- WoW: Forever's
     ["Hall of Thanes"] = 7963781, ["Ruins of Lordaeron"] = 7963782, ["Excavation Site: Wetlands"] = 7963777,
     ["City of Dalaran"] = 7963775, ["The Drowned City"] = 7963741, ["Krol'dok Stronghold"] = 7963780,
-    ["Alcaz Prison"] = 7963734, ["Blackmaw Hold"] = 7963784, ["Shaper's Terrace"] = 7963783 }
+    ["Alcaz Prison"] = 7963734, ["Blackmaw Hold"] = 7963784, ["Shaper's Terrace"] = 7963783,
+    ["Hyjal Summit"] = 7963778, ["The Barrow Deeps"] = 7963774 }
 local BANNER_H = 150
 
 -- the part of a painting that fills w by h: the picture's whole width and as much of its height as that leaves, from
@@ -1660,7 +1663,7 @@ local function dungeons()
     local byKey = {}
     for _, ch in ipairs(chapters) do byKey[ch.key] = ch end
     for name in pairs(lo.dungeonIntro or {}) do names[name] = true end
-    for name in pairs(lo.dungeonEnd or {}) do names[name:match("^([^:]+)")] = true end
+    for name in pairs(lo.dungeonEnd or {}) do names[(ns.dungeonOf(name))] = true end
     for name in pairs(names) do
         local d = { name = name, key = "dng:" .. name, intro = (lo.dungeonIntro or {})[name], raid = RAIDS[name],
             chapters = {}, done = 0, total = 0 }
@@ -2052,7 +2055,7 @@ local function placeBosses(d, y, n, pw)
             local key = e.b.t and ("boss:" .. e.id)
             local voiced = key and ns.Voice.Get(key) ~= nil and not ns.settings.journalOnly
             rows[#rows + 1] = { title = e.b.n, from = e.b.t, keys = voiced and { key } or nil, icon = SKULL }
-        else
+        elseif not e.b.x then -- (x: a hidden one, not even counted before it is beaten)
             left = left + 1
         end
     end
@@ -3196,8 +3199,7 @@ local function renderChronicle()
     table.sort(cleared, function(a, b) return a.t < b.t end)
     local items = {}
     for _, c in ipairs(cleared) do
-        local name = c.wing:gsub("^([^:]+)", function(d) return ns.zoneLocal(d) end)
-        items[#items + 1] = { text = name, tip = c.t > 0 and (L["Cleared %s"]):format(ns.Date(c.t)) or L["Cleared"] }
+        items[#items + 1] = { text = ns.dungeonLocal(c.wing), tip = c.t > 0 and (L["Cleared %s"]):format(ns.Date(c.t)) or L["Cleared"] }
     end
     badges(L["Dungeons & Raids"], items)
     items = {}
@@ -4278,11 +4280,11 @@ end
 
 -- The chapter for where you are: one in this zone with a quest in progress, else the latest one in this zone.
 local function chapterHere()
-    local zone = GetRealZoneText and ns.zoneEN(GetRealZoneText())
+    local zone, place = GetRealZoneText and ns.zoneEN(GetRealZoneText()), ns.placeEN()
     if not zone or zone == "" then return nil end
     local best
     for _, c in ipairs(chapters) do
-        if c.zone == zone then
+        if c.zone == zone or c.zone == place then
             for _, e in ipairs(c.entries) do
                 if e.state == "active" then return c.key end
             end
